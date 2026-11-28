@@ -62,7 +62,8 @@ build: .ensure-sign
 	@bash -c '. bin/lib.sh && ws_permissions_ensure'
 
 run: build
-	@bin/kitchen_sink.sh window
+	@open -n -g "$(APP_BUNDLE)" --args quick >/dev/null 2>&1 || true
+	@open -g "$(APP_BUNDLE)" >/dev/null 2>&1 || true
 
 # Build a self-contained .app bundle, sign it with the stable identity,
 # install to /Applications/kitchen-sink.app, ensure TCC grants, and launch it.
@@ -75,7 +76,7 @@ install: .ensure-sign
 	@codesign --verify --deep --strict "$(INSTALLED)"
 	@bash -c '. bin/lib.sh && bin/grant-permissions.sh "$$BUNDLE_ID" "$(INSTALLED)" >/dev/null 2>&1 || true'
 	@open -n -g "$(INSTALLED)" --args quick >/dev/null 2>&1 || true
-	@open "$(INSTALLED)"
+	@open -g "$(INSTALLED)" >/dev/null 2>&1 || true
 	@echo "installed $(INSTALLED)"
 
 uninstall:

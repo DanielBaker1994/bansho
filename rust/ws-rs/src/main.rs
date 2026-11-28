@@ -161,13 +161,12 @@ fn run_daemon(sock: String, mode: Option<String>, headless: bool) {
         let _ui = app::host::install_daemon_ui(mtm, controller.clone(), queue, main_queue);
 
         // A hotkey/CLI invocation that cold-started the daemon applies its mode
-        // now; a bare start presents the default view so the app is launchable.
-        // (`show` presents the palette only — the shared window stays hidden,
-        // mirroring Swift's `showOnLaunch`.)
+        // now; a bare start stays quietly in the menu bar without popping open
+        // the shared window.
         if let Some(m) = mode {
-            controller.toggle_command(&m);
-        } else {
-            controller.open(app::host::DEFAULT_VIEW);
+            if m != "background" {
+                controller.toggle_command(&m);
+            }
         }
 
         app::logging::ws_log(&format!("kitchen-sink (rust) daemon: socket {sock}"));
