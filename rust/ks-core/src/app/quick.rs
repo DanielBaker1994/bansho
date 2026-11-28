@@ -434,6 +434,9 @@ mod appkit {
         /// Guard against re-entrant AppKit resign/close callbacks while
         /// transitioning between mutually exclusive overlays (Hyper+X ↔ Hyper+S).
         transitioning: Cell<bool>,
+        /// Find Recent Files opt-in pin (`Cmd+P`): while pinned, Hyper+S
+        /// toggles Find Recent Files directly until unpinned or closed via Esc/Cmd+W.
+        files_pinned: Cell<bool>,
     }
 
     impl QuickUi {
@@ -490,6 +493,7 @@ mod appkit {
                 *s = json!({
                     "palette": palette,
                     "paths": paths,
+                    "filesPinned": self.files_pinned.get(),
                     "tools": tools_state(&tools),
                     "openTools": tools.iter().filter(|(_, v)| **v).map(|(n, _)| n.clone()).collect::<Vec<_>>(),
                     "socket": self.paths.quick_socket_path(),
@@ -554,6 +558,14 @@ mod appkit {
 
         fn palette_visible(&self) -> bool {
             self.palette.try_borrow().map(|p| p.as_ref().is_some_and(|x| x.is_visible())).unwrap_or(false)
+        }
+
+        fn files_visible(&self) -> bool {
+            self.files_win
+                .try_borrow()
+                .ok()
+                .and_then(|g| g.as_ref().and_then(|w| w.panel.as_ref()).map(|p| p.isVisible()))
+                .unwrap_or(false)
         }
 
         fn is_screenshot_active(&self) -> bool {
@@ -682,7 +694,13 @@ mod appkit {
         fn run(&self, cmd: QuickCmd) {
             match cmd {
                 QuickCmd::Verb(LaunchVerb::Toggle) => {
-                    if self.palette_visible() {
+                    if self.files_visible() {
+                        // Park Find Recent Files (preserving `files_pinned` if pinned).
+                        self.hide_files();
+                        let _ = self.hand_back();
+                    } else if self.files_pinned.get() {
+                        self.resume_files();
+                    } else if self.palette_visible() {
                         self.cancel_palette();
                     } else {
                         self.show_palette();
@@ -905,8 +923,9 @@ mod appkit {
             }
         }
 
-        /// `surface` just closed. If a palette pick opened it and Esc closed it,
-        /// show the palette again (the previous view) instead of leaving.
+        /// `surface` just closed. Single-Esc dismissal hands focus straight
+        /// back to the app Hyper+S was pressed over (instead of bouncing back
+        /// to the palette).
         fn surface_closed(&self, surface: &str, by_esc: bool) {
             if self.transitioning.get() || self.is_screenshot_active() {
                 return;
@@ -921,9 +940,8 @@ mod appkit {
             if !by_esc {
                 return;
             }
-            self.show_palette();
-            if self.palette_return.get().is_none() {
-                self.palette_return.set(pid);
+            if let Some(pid) = pid.or_else(|| self.palette_return.take()) {
+                let _ = crate::platform::activate_pid(pid);
             }
         }
 
@@ -1038,14 +1056,60 @@ mod appkit {
         // The file actions themselves are shared with the main app's Files
         // view: `views::files_actions::FilesHost` (impl below).
 
+        fn set_files_pinned(&self, pinned: bool) {
+            self.files_pinned.set(pinned);
+            self.files_surface(|b| {
+                if let Some(v) = &b.view {
+                    v.set_quick_pinned(pinned);
+                }
+            });
+            self.publish_state();
+        }
+
+        fn toggle_files_pin(&self) {
+            let next = !self.files_pinned.get();
+            self.set_files_pinned(next);
+            crate::ui::toast::show(
+                if next { "Pinned to Hyper+S" } else { "Unpinned from Hyper+S" },
+                if next { "pin.fill" } else { "pin.slash" },
+            );
+        }
+
+        fn resume_files(&self) {
+            let own = std::process::id() as i32;
+            let front = crate::platform::frontmost_app()
+                .map(|a| a.pid)
+                .filter(|p| *p != own);
+            if front.is_some() {
+                self.palette_return.set(front);
+                if let Ok(mut b) = self.back_to.try_borrow_mut() {
+                    *b = Some(("files".to_string(), front));
+                }
+            }
+            self.dismiss_for_palette();
+            if front.is_some() {
+                if let Ok(mut b) = self.back_to.try_borrow_mut() {
+                    *b = Some(("files".to_string(), front));
+                }
+            }
+            self.show_files_inner(false);
+        }
+
         fn show_files(&self) {
+            self.show_files_inner(true);
+        }
+
+        fn show_files_inner(&self, reset_virtual: bool) {
             use crate::ui::popup::{CardFrame, PopupConfig, PopupPanel};
             let Some(mtm) = MainThreadMarker::new() else { return };
             let text = self.refresh_config();
-            let section = crate::app::sections::parse_sections(&text).get("files").cloned().unwrap_or_default();
+            let parsed = crate::app::sections::parse_sections(&text);
+            let section = parsed.get("files").cloned().unwrap_or_default();
+            let paths_cfg = parsed.get("paths").cloned().unwrap_or_default();
             // The agent runs its own Recent engine so the list is live without the main app.
             crate::views::files::start_recent(&section);
             let Ok(mut slot) = self.files_win.try_borrow_mut() else { return };
+            let is_new = slot.is_none();
             let mut win = slot.take().unwrap_or_else(|| {
                 let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
                 let mut browser = FileBrowser::new(&home);
@@ -1053,21 +1117,49 @@ mod appkit {
                 browser.build(mtm);
                 if let Some(v) = &browser.view {
                     v.set_sidebar_width(150.0);
+                    v.set_quick_pin_enabled(true);
+                    v.set_quick_pinned(self.files_pinned.get());
                     v.set_on_event(Box::new(|ev| with_ui(|ui| ui.files_event(ev))));
                 }
                 FilesWin { browser, panel: None }
             });
             drop(slot);
-            win.browser.show_virtual(0);
+            if reset_virtual || is_new {
+                win.browser.show_virtual(0);
+            }
+            if let Some(v) = &win.browser.view {
+                v.set_quick_pinned(self.files_pinned.get());
+            }
             win.browser.sync_view();
-            // Half the size of the full-screen app window, centred on the screen under the mouse.
+            // Wider, lower-height panel placed at the top-right of the active screen
+            // (configurable under `[paths]` popup-*).
             let m = NSEvent::mouseLocation();
             let vf = crate::platform::screen_containing(m.x, m.y)
                 .or_else(crate::platform::main_screen)
                 .map(|s| s.visible)
                 .unwrap_or(crate::platform::screens::Rect::new(0.0, 0.0, 1440.0, 900.0));
-            let (w, h) = (vf.w * 0.72, vf.h * 0.55);
-            let frame = NSRect::new(NSPoint::new(vf.x + (vf.w - w) / 2.0, vf.y + (vf.h - h) / 2.0), NSSize::new(w, h));
+            let w_frac = paths_cfg
+                .get("popup-width-fraction")
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|v| v.clamp(0.35, 0.95))
+                .unwrap_or(0.78);
+            let h_frac = paths_cfg
+                .get("popup-height-fraction")
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|v| v.clamp(0.25, 0.85))
+                .unwrap_or(0.40);
+            let inset = paths_cfg
+                .get("popup-inset")
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|v| v.clamp(0.0, 80.0))
+                .unwrap_or(16.0);
+            let anchor = paths_cfg.get("popup-anchor").map(String::as_str).unwrap_or("top-right");
+            let (w, h) = ((vf.w * w_frac).round(), (vf.h * h_frac).round());
+            let (ox, oy) = match anchor.trim().to_lowercase().as_str() {
+                "center" | "centre" => (vf.x + (vf.w - w) / 2.0, vf.y + (vf.h - h) / 2.0),
+                _ => (vf.x + vf.w - w - inset, vf.y + vf.h - h - inset),
+            };
+            let frame = NSRect::new(NSPoint::new(ox.round(), oy.round()), NSSize::new(w, h));
             if win.panel.is_none() {
                 let cfg = PopupConfig {
                     name: "files-quick".to_string(),
@@ -1318,6 +1410,13 @@ mod appkit {
                 // Text zoom
                 24 if cmd_only || (cmd && shift && !opt && !ctrl) => self.files_text_zoom(1),
                 27 if cmd_only => self.files_text_zoom(-1),
+                // Cmd+P: toggle Hyper+S pin/resume session for Find Recent Files.
+                35 if cmd_only => self.toggle_files_pin(),
+                // Cmd+W (single tab): hide Find Recent Files (stays pinned if pinned).
+                13 if cmd_only && self.files_surface(|b| b.tab_count()).unwrap_or(1) <= 1 => {
+                    self.hide_files();
+                    self.surface_closed("files", true);
+                }
                 _ => return self.files_finder_key(&k),
             }
             true
@@ -1790,8 +1889,13 @@ mod appkit {
             if had_query {
                 return;
             }
+            // If pinned, Esc hides the window but keeps it pinned to Hyper+S
+            // until explicitly unpinned (Cmd+P or the top-left Pin button).
             self.hide_files();
             self.surface_closed("files", true);
+        }
+        fn files_toggle_quick_pin(&self) {
+            self.toggle_files_pin();
         }
         fn files_screenshot(&self) -> Option<Arc<Mutex<ScreenshotController>>> {
             Some(self.shot.clone())
@@ -1856,6 +1960,9 @@ mod appkit {
             let p = p.to_vec();
             defer(move |ui| ui.show_files_at(&p));
         });
+        crate::app::hooks::set_open_text_table_hook(|| {
+            defer(|ui| ui.open_tool(ToolKind::TextTable));
+        });
 
 
         let shared = QuickShared::new();
@@ -1878,6 +1985,7 @@ mod appkit {
             back_to: RefCell::new(None),
             last_esc: Cell::new(None),
             transitioning: Cell::new(false),
+            files_pinned: Cell::new(false),
         });
         QUICK.with(|q| *q.borrow_mut() = Some(ui.clone()));
 

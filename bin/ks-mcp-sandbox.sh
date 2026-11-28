@@ -15,7 +15,7 @@
 # via `open -n -g` so LaunchServices applies the bundle's TCC grants) so
 # `pane-shot` / `screenshot` have real windows to capture. Stop it when done.
 #
-# Live-safety rules (AGENTS.md): never `./ws build` (it pkills the live app),
+# Live-safety rules (AGENTS.md): never `make` (it pkills the live app),
 # never `pkill`; the sandbox daemon is killed only by its pidfile or by the pid
 # holding its own socket. Sandbox root: $KS_MCP_SANDBOX (default
 # $ROOT/.build/mcp-sandbox). Set KS_MCP_SANDBOX_NO_BUILD=1 to skip the cargo
@@ -30,7 +30,7 @@ SOCK="$SANDBOX/tmp/ws-notes.sock"
 PIDFILE="$SANDBOX/pid"
 # `--gui` launches this bundle; point it at a copy holding the fresh release
 # binary (signed with the same identity, so TCC grants apply) to GUI-test code
-# newer than the live app's last `./ws build`.
+# newer than the live app's last `make`.
 APP="${KS_MCP_SANDBOX_APP:-$ROOT/kitchen-sink.app}"
 # The app's HOME is this short alias of $SANDBOX/home, so unix-socket paths
 # under it stay well inside the 103-byte AF_UNIX limit.
@@ -87,7 +87,7 @@ socket_answers() {
 cmd_start() {
     local gui=0
     [ "${1:-}" = "--gui" ] && gui=1
-    # Live-safe build: raw cargo into .build/rust-target (never `./ws build`).
+    # Live-safe build: raw cargo into .build/rust-target (never `make`).
     if [ "${KS_MCP_SANDBOX_NO_BUILD:-}" != "1" ]; then
         ( cd "$ROOT/rust" && CARGO_TARGET_DIR="$ROOT/.build/rust-target" \
             cargo build --release -p ws-rs -p ws-helpers )
@@ -154,7 +154,7 @@ cmd_start() {
     # must be named explicitly.
     [ -n "${WS_PYTHON:-}" ] && envs+=("WS_PYTHON=$WS_PYTHON")
     if [ "$gui" = 1 ]; then
-        [ -d "$APP" ] || die "missing $APP (run ./ws build once)"
+        [ -d "$APP" ] || die "missing $APP (run make once)"
         local oargs=() e
         for e in "${envs[@]}"; do oargs+=(--env "$e"); done
         open -n -g --stdout "$LOG" --stderr "$LOG" "${oargs[@]}" "$APP" ${mode:+--args "$mode"}

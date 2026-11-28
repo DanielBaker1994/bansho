@@ -83,7 +83,7 @@ fn scalar_str(v: &Value) -> String {
 ///
 /// FRESHNESS REGIME: the Python side (jsonmgr) re-reads on mtime change;
 /// this OnceLock freezes the values at first use until the daemon restarts
-/// (`./ws build` or `jira-poll restart`). Editing defaults.json and
+/// (`make` or `jira-poll restart`). Editing defaults.json and
 /// expecting the running app to follow is NOT supported — restart. A
 /// mid-session reload would change board lanes / counts under the user.
 fn jira_defaults() -> &'static Value {

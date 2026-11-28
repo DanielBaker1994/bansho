@@ -200,3 +200,17 @@ pub fn popup_rename_commit(path: &str, name: &str) -> Result<Option<String>, Str
         }
     }
 }
+
+static OPEN_TEXT_TABLE_HOOK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Install the host's "open Text to Table" action (quick agent or main daemon).
+pub fn set_open_text_table_hook(f: impl Fn() + Send + Sync + 'static) {
+    let _ = OPEN_TEXT_TABLE_HOOK.set(Box::new(f));
+}
+
+/// Open the Text to Table tool panel (which pre-fills from the clipboard).
+pub fn open_text_table() {
+    if let Some(h) = OPEN_TEXT_TABLE_HOOK.get() {
+        h();
+    }
+}

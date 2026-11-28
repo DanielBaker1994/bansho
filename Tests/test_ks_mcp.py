@@ -2,7 +2,7 @@
 """ks-mcp tests (bin/ks-mcp.py) against a FAKE kitchen-sink daemon.
 
     python3 -B Tests/test_ks_mcp.py
-    ./ws test mcp
+    make test SUITE=mcp
 
 bin/ks-mcp.py is the stdio MCP (legacy JSON-RPC 2.0) bridge to the daemon
 socket. These cases drive it exactly like an MCP client, but every socket is a

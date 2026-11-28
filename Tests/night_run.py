@@ -95,7 +95,7 @@ def worker(name: str, brief: str, timeout_min: int = 45) -> str:
 
 
 COMMON_RULES = """HARD RULES
-- Never run ./ws (it kills the owner's live app), never pkill, never git commit/stash/checkout/reset.
+- Never run make (it kills the owner's live app), never pkill, never git commit/stash/checkout/reset.
 - Never start the GUI sandbox on this Mac (`ks-mcp-sandbox.sh start --gui`): GUI work happens ONLY
   inside the test VM via `bin/ks-vm ssh '…'` / `bin/ks-vm test …`. Headless sandboxes are fine.
 - Never use any model other than the one you are; never edit files outside what the task names.
@@ -440,7 +440,7 @@ GATES you must run and pass before finishing (exact commands):
   cd {root}/rust && CARGO_TARGET_DIR={root}/.build/rust-target cargo test --release -p ws-rs
 {vm_gate}
 Add or extend a unit test that fails without your fix where feasible.
-NEVER run ./ws, pkill, git commit/stash/checkout/reset; never start the GUI sandbox on this Mac (GUI only
+NEVER run make, pkill, git commit/stash/checkout/reset; never start the GUI sandbox on this Mac (GUI only
 via bin/ks-vm). Do not touch Tests/run_flows.py, Tests/night_run.py, bin/ks-vm, bin/ks-mcp-sandbox.sh,
 TESTING.md. If you cannot find a safe fix in your time, change nothing and explain why.
 REPORT: root cause (file:line), the diff summary, gate outputs.

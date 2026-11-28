@@ -24,7 +24,7 @@ Related: `BACKLOG.md` (open bugs and leads), `Tests/app_flows.json` (feature flo
    screen. Never start `--gui` or `run_flows.py` on the host unprompted.
 3. **Replay beats review.** A finding counts when its JSON trail replays (§5). Spend expensive tokens
    only on S1/S2 findings that replayed.
-4. **Workers never edit app source, never commit, never `./ws build`, never `pkill`.** They write only
+4. **Workers never edit app source, never commit, never `make`, never `pkill`.** They write only
    under their lane's output folder. Check `git status` after each lane; revert anything else.
 5. **Flash only:** `opencode-go/deepseek-v4.1-flash`. Never `deepseek-v4-pro` (blacklisted). On a failed
    lane send a narrower brief or `--resume-last`; do not escalate the model.
@@ -39,7 +39,7 @@ judging behaviour (about 2/3 of its S3 claims were noise). Unverified static-rea
 bugs. The real feature bugs came from driving features with real input over long sessions and checking
 state and disk against what was typed.
 
-**Tiers:** T0 deterministic, no LLM (`./ws test`, `Tests/test_mcp_verbs.py`, `Tests/run_flows.py`) ·
+**Tiers:** T0 deterministic, no LLM (`make test`, `Tests/test_mcp_verbs.py`, `Tests/run_flows.py`) ·
 T1 flash workers (soak, fuzz, run flows, write flows, minimise repros; ~$0.02–0.15 a lane) ·
 T2 the orchestrator (triage, dedupe, replay, rank; under ~10% of tokens).
 
@@ -53,7 +53,7 @@ T2 the orchestrator (triage, dedupe, replay, rank; under ~10% of tokens).
 | `window-shot` captures the shared window only | palette, popups and menus are separate windows | `ks-input shot --pid P --out f.png` |
 | No `state` for Cmd+K / Cmd+/ surfaces; Jira / Confluence / AI models are placeholders | only visual oracles | OCR the capture (`ks-ocr --find`) |
 | `ks-input` quirks: some combos drop (Esc, Cmd+=); Cmd once stuck system-wide; `click` sends clickCount 0; `drag` drops mouse-up | false failures | `ks-input key a b c` for fields; osascript for Esc; **always run the modifier release (§4)**; treat click-count results as tooling-suspect |
-| GUI sandbox runs the *installed* bundle | tests the last `./ws build`, not the working tree | copy the bundle to `.build/sandbox-app/` and swap in the fresh binary (§4) |
+| GUI sandbox runs the *installed* bundle | tests the last `make` / `make build`, not the working tree | copy the bundle to `.build/sandbox-app/` and swap in the fresh binary (§4) |
 | `Tests/mcp_verbs.json` lags `host.rs` | coverage test fails (see BACKLOG "Known failing tests") | the H-VERB lane fills the rows |
 
 ## 3. Flow schema (`Tests/app_flows.json`)
@@ -181,7 +181,7 @@ replay a finding 3 times, then minimise the trail.
 You are a test worker for the kitchen-sink macOS app. You run tests and report. You do NOT fix anything.
 
 HARD RULES
-- Never edit files outside $OUT. Never edit app source, never git commit, never run ./ws, never pkill,
+- Never edit files outside $OUT. Never edit app source, never git commit, never run make, never pkill,
   never touch the live app or its socket. Only use the sandbox socket in $KS_SOCKET.
 - Never use deepseek-v4-pro or any other model.
 - GUI lanes: before each input burst run `bin/ks-input activate --pid $SBX_PID`; if it fails, stop and

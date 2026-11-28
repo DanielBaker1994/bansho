@@ -64,6 +64,7 @@ pub enum FilesEvent {
     PreviewOpen(usize),
     Parent,
     TogglePin,
+    ToggleQuickPin,
     SortMenu { x: f64, y: f64 },
     ToggleOrder,
     Query(String),
@@ -85,6 +86,7 @@ pub const TB_PARENT: i32 = 1;
 pub const TB_PIN: i32 = 2;
 pub const TB_SORT: i32 = 3;
 pub const TB_ORDER: i32 = 4;
+pub const TB_QUICK_PIN: i32 = 5;
 /// Tab-bar hit ids: `TB_TAB + index`.
 pub const TB_TAB: i32 = 100;
 /// The tab bar's height (shown only with two or more tabs).
@@ -92,6 +94,9 @@ pub const TABS_H: f64 = 22.0;
 
 pub const TOOLBAR_Y: f64 = 4.0;
 pub const TOOLBAR_H: f64 = 24.0;
+/// Dedicated top window bar for Find Recent Files' quick-pin control (kept
+/// completely separate above the Finder sidebar & toolbar).
+pub const QUICK_BAR_H: f64 = 30.0;
 /// The gap between the independent toolbar capsules (joined segments are
 /// banned — these are separate commands, not an exclusive group).
 pub const TB_GAP: f64 = 6.0;
@@ -122,8 +127,21 @@ pub fn files_layout(width: f64, height: f64, sidebar_w: f64, split_fraction: f64
 
 /// [`files_layout`] with room for the tab bar under the toolbar.
 pub fn files_layout_tabs(width: f64, height: f64, sidebar_w: f64, split_fraction: f64, tabs: bool) -> FilesLayout {
+    files_layout_with_top(width, height, sidebar_w, split_fraction, tabs, 0.0)
+}
+
+/// [`files_layout_tabs`] shifted down by `top_offset` (e.g. Find Recent Files'
+/// dedicated window pin bar above the Finder chrome).
+pub fn files_layout_with_top(
+    width: f64,
+    height: f64,
+    sidebar_w: f64,
+    split_fraction: f64,
+    tabs: bool,
+    top_offset: f64,
+) -> FilesLayout {
     let left = if sidebar_w > 0.0 { sidebar_w + 4.0 } else { 0.0 };
-    let list_y = TOOLBAR_Y + TOOLBAR_H + 5.0 + 4.0 + if tabs { TABS_H + 4.0 } else { 0.0 };
+    let list_y = top_offset + TOOLBAR_Y + TOOLBAR_H + 5.0 + 4.0 + if tabs { TABS_H + 4.0 } else { 0.0 };
     // `split_fraction >= 1` = the preview pane is hidden (Cmd+Shift+P): the
     // list takes the whole width.
     let split_x = if split_fraction >= 1.0 {
@@ -133,7 +151,7 @@ pub fn files_layout_tabs(width: f64, height: f64, sidebar_w: f64, split_fraction
     };
     let content_h = (height - list_y - STATUS_H).max(0.0);
     FilesLayout {
-        sidebar: Rect::new(0.0, 0.0, sidebar_w, height),
+        sidebar: Rect::new(0.0, top_offset, sidebar_w, (height - top_offset).max(0.0)),
         list: Rect::new(left, list_y, (split_x - left).max(0.0), content_h),
         preview: Rect::new(split_x + SPLIT_W, list_y, (width - split_x - SPLIT_W).max(0.0), content_h),
         status: Rect::new(8.0 + left, height - STATUS_H + 1.0, (width - 16.0 - left).max(0.0), STATUS_H - 3.0),
@@ -740,6 +758,9 @@ mod appkit {
         no_preview: Cell<bool>,
         /// Expanded sidebar width (the small Find Recent Files window narrows it).
         side_w: Cell<f64>,
+        /// Optional Hyper+S quick-pin toggle button on the right of the toolbar.
+        quick_pin_enabled: Cell<bool>,
+        quick_pinned: Cell<bool>,
     }
 
     define_class!(
@@ -797,6 +818,7 @@ mod appkit {
                     id if id >= TB_TAB => FilesEvent::Tab((id - TB_TAB) as usize),
                     TB_PARENT => FilesEvent::Parent,
                     TB_PIN => FilesEvent::TogglePin,
+                    TB_QUICK_PIN => FilesEvent::ToggleQuickPin,
                     TB_SORT => {
                         let r = rects.iter().find(|(id, _)| *id == TB_SORT).map(|(_, r)| *r).unwrap_or(Rect::ZERO);
                         FilesEvent::SortMenu { x: r.x, y: r.max_y() + 2.0 }
@@ -808,6 +830,7 @@ mod appkit {
 
             #[unsafe(method(drawRect:))]
             fn draw_rect(&self, _dirty: NSRect) {
+                self.draw_quick_bar();
                 self.draw_toolbar();
                 self.draw_status();
             }
@@ -919,6 +942,8 @@ mod appkit {
                 shown_preview_key: RefCell::new(String::new()),
                 no_preview: Cell::new(false),
                 side_w: Cell::new(SIDEBAR_W),
+                quick_pin_enabled: Cell::new(false),
+                quick_pinned: Cell::new(false),
             });
             let v: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
             let iv = v.ivars();
@@ -1042,6 +1067,19 @@ mod appkit {
             self.setNeedsDisplay(true);
         }
 
+        /// Enable the Find Recent Files quick-pin button on the right of the toolbar.
+        pub fn set_quick_pin_enabled(&self, on: bool) {
+            self.ivars().quick_pin_enabled.set(on);
+            self.layout_panes();
+            self.setNeedsDisplay(true);
+        }
+
+        /// Update the quick-pin button's active state (`⌘P`).
+        pub fn set_quick_pinned(&self, pinned: bool) {
+            self.ivars().quick_pinned.set(pinned);
+            self.setNeedsDisplay(true);
+        }
+
         /// Show / hide the preview pane (Cmd+Shift+P).
         pub fn set_preview_shown(&self, on: bool) {
             self.ivars().no_preview.set(!on);
@@ -1063,17 +1101,22 @@ mod appkit {
             if self.ivars().no_preview.get() { 1.0 } else { 0.56 }
         }
 
+        fn top_offset(&self) -> f64 {
+            if self.ivars().quick_pin_enabled.get() { QUICK_BAR_H } else { 0.0 }
+        }
+
         pub fn layout_panes(&self) {
             let b = self.bounds();
             let iv = self.ivars();
+            let top = self.top_offset();
             let tabs = iv.snap.borrow().tabs.len() > 1;
-            let lay = files_layout_tabs(b.size.width, b.size.height, self.sidebar_w(), self.split_fraction(), tabs);
+            let lay = files_layout_with_top(b.size.width, b.size.height, self.sidebar_w(), self.split_fraction(), tabs, top);
             iv.sidebar.setFrame(ns(lay.sidebar));
             let rects = self.toolbar_rects();
             let order_max = rects.iter().find(|(id, _)| *id == TB_ORDER).map(|(_, r)| r.max_x()).unwrap_or(0.0);
             iv.search_box.setFrame(ns(Rect::new(
                 order_max + 10.0,
-                TOOLBAR_Y,
+                top + TOOLBAR_Y,
                 (b.size.width - order_max - 10.0 - 8.0).max(60.0),
                 TOOLBAR_H,
             )));
@@ -1164,6 +1207,8 @@ mod appkit {
         /// | Order capsules, `TB_GAP` apart (they are commands, not an
         /// exclusive group — so three capsules, never a joined segment).
         pub fn toolbar_rects(&self) -> Vec<(i32, Rect)> {
+            let top = self.top_offset();
+            let ty = top + TOOLBAR_Y;
             let left = {
                 let w = self.sidebar_w();
                 if w > 0.0 { w + 4.0 } else { 0.0 }
@@ -1178,21 +1223,28 @@ mod appkit {
             };
             // No toolbar "up" button: the list's `..` row does that job.
             let pin_w = cw("Pin", true, false).max(cw("Pinned", true, false));
-            let pin = Rect::new(x0, TOOLBAR_Y, pin_w, TOOLBAR_H);
+            let pin = Rect::new(x0, ty, pin_w, TOOLBAR_H);
             let sort_w = super::super::files::SortKey::ALL
                 .iter()
                 .map(|k| cw(k.short(), true, true))
                 .fold(0.0, f64::max);
-            let sort = Rect::new(pin.max_x() + TB_GAP, TOOLBAR_Y, sort_w, TOOLBAR_H);
+            let sort = Rect::new(pin.max_x() + TB_GAP, ty, sort_w, TOOLBAR_H);
             let order_w = cw("Asc", true, false).max(cw("Desc", true, false));
-            let order = Rect::new(sort.max_x() + TB_GAP, TOOLBAR_Y, order_w, TOOLBAR_H);
+            let order = Rect::new(sort.max_x() + TB_GAP, ty, order_w, TOOLBAR_H);
             let mut out = vec![(TB_PIN, pin), (TB_SORT, sort), (TB_ORDER, order)];
+            if self.ivars().quick_pin_enabled.get() {
+                // Far-left of the dedicated top window bar (completely separate
+                // from the Finder toolbar so it is never confused with folder Pin).
+                let qp_w = cw("Pin to Hyper+S  \u{2318}P", true, false)
+                    .max(cw("Pinned to Hyper+S  \u{2318}P", true, false));
+                out.push((TB_QUICK_PIN, Rect::new(8.0, 4.0, qp_w, 22.0)));
+            }
             // The tab bar (two or more tabs): equal capsules under the toolbar.
             let n = self.ivars().snap.borrow().tabs.len();
             if n > 1 {
                 let span = (self.bounds().size.width - x0 - 8.0).max(0.0);
                 let w = ((span - TB_GAP * (n as f64 - 1.0)) / n as f64).clamp(40.0, 200.0);
-                let y = TOOLBAR_Y + TOOLBAR_H + 5.0;
+                let y = ty + TOOLBAR_H + 5.0;
                 for i in 0..n {
                     out.push((TB_TAB + i as i32, Rect::new(x0 + i as f64 * (w + TB_GAP), y, w, TABS_H)));
                 }
@@ -1204,6 +1256,69 @@ mod appkit {
             self.toolbar_rects().into_iter().find(|(_, r)| r.contains(x, y)).map(|(id, _)| id)
         }
 
+        /// Dedicated top window bar for Find Recent Files: sits above both the
+        /// sidebar and Finder toolbar. When pinned to Hyper+S, the entire bar
+        /// shifts to a distinct crimson-red hue with a solid red far-left pill.
+        fn draw_quick_bar(&self) {
+            if !self.ivars().quick_pin_enabled.get() {
+                return;
+            }
+            let b = self.bounds();
+            let c = self.ivars().colors.get();
+            let qp = self.ivars().quick_pinned.get();
+            let hover = self.ivars().hover.get() == Some(TB_QUICK_PIN);
+            let pressed = self.ivars().pressed.get() == Some(TB_QUICK_PIN);
+            let bar = Rect::new(0.0, 0.0, b.size.width, QUICK_BAR_H);
+            let red = c.palette.danger;
+            if qp {
+                style::fill_rect(bar, red.with_alpha(0.28));
+                style::fill_rect(Rect::new(0.0, QUICK_BAR_H - 2.0, b.size.width, 2.0), red.with_alpha(0.92));
+            } else {
+                style::fill_rect(bar, c.background.with_alpha(0.55));
+                style::fill_rect(Rect::new(0.0, QUICK_BAR_H - 1.0, b.size.width, 1.0), c.dim.with_alpha(0.18));
+            }
+            let rects = self.toolbar_rects();
+            if let Some((_, r)) = rects.iter().find(|(id, _)| *id == TB_QUICK_PIN) {
+                let (label, sym) = if qp {
+                    ("Pinned to Hyper+S  \u{2318}P", "pin.fill")
+                } else {
+                    ("Pin to Hyper+S  \u{2318}P", "pin")
+                };
+                if qp {
+                    let bg = if pressed {
+                        red.with_alpha(0.75)
+                    } else if hover {
+                        red.with_alpha(1.0)
+                    } else {
+                        red.with_alpha(0.90)
+                    };
+                    style::fill_rounded(*r, r.height / 2.0, bg);
+                    let fg = crate::ui::theme::Rgba::new(1.0, 1.0, 1.0, 0.98);
+                    let f = style::button_font(10.5, ButtonState::On);
+                    let icon = style::glyph_icon(sym, "•", fg, 12.0);
+                    let (tw, _) = style::text_size(label, &f);
+                    let total = 12.0 + 4.0 + tw;
+                    let ix = r.x + ((r.width - total) / 2.0).max(6.0);
+                    style::draw_image(&icon, Rect::new(ix, r.mid_y() - 6.0, 12.0, 12.0), 1.0);
+                    style::draw_text_left(label, Rect::new(ix + 16.0, r.y, tw + 4.0, r.height), &f, fg);
+                } else {
+                    draw_toolbar_button(*r, &c, false, hover, pressed, label, sym, false);
+                }
+            }
+            if qp {
+                let note = "Hyper+S stays on Recent Files until unpinned";
+                let nf = style::system_font(10.5, Weight::Medium);
+                let (nw, _) = style::text_size(note, &nf);
+                let nx = (b.size.width - nw.ceil() - 12.0).max(210.0);
+                style::draw_text_left(
+                    note,
+                    Rect::new(nx, 0.0, nw.ceil() + 4.0, QUICK_BAR_H - 1.0),
+                    &nf,
+                    crate::ui::theme::Rgba::new(1.0, 0.86, 0.88, 0.92),
+                );
+            }
+        }
+
         fn draw_toolbar(&self) {
             let c = self.ivars().colors.get();
             let snap = self.ivars().snap.borrow();
@@ -1211,6 +1326,9 @@ mod appkit {
             let pressed = self.ivars().pressed.get();
             let rects = self.toolbar_rects();
             for (id, r) in &rects {
+                if *id == TB_QUICK_PIN {
+                    continue; // Drawn in `draw_quick_bar` above the Finder chrome.
+                }
                 if *id >= TB_TAB {
                     let i = (*id - TB_TAB) as usize;
                     let title = snap.tabs.get(i).cloned().unwrap_or_default();

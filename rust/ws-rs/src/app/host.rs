@@ -3475,6 +3475,13 @@ mod daemon_ui {
             h::set_cancel_click_rename_hook(|| cancel_click_rename());
             h::set_popup_file_actions_hook(|path, sheet| popup_file_menu_actions(path, sheet));
             h::set_popup_rename_hook(|path, name| popup_rename_commit(path, name));
+            let c_tt = controller.clone();
+            h::set_open_text_table_hook(move || {
+                let c = c_tt.clone();
+                crate::platform::run_on_main(move || {
+                    let _ = c.do_host_action("tool:text-table");
+                });
+            });
         }
         // Held for the delayed `prewarm()` (the `controller` itself moves into
         // the UI ivars below).

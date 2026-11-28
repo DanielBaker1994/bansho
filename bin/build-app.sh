@@ -163,6 +163,22 @@ rm -f "$LOG"
 
 clear_cstemp() { rm -f "$APP/Contents/MacOS/"*.cstemp; }
 clear_cstemp
+# Strip extended attributes (FinderInfo / iCloud / quarantine detritus) that
+# make codesign fail with "resource fork, Finder information, or similar detritus not allowed".
+xattr -cr "$APP" 2>/dev/null || true
+
+# Resolve the best available stable codesigning identity so TCC grants survive
+# rebuilds and fresh checkouts on another Mac:
+#   DEVELOPER_ID > Developer ID Application > SIGN_ID ("kitchen-sink codesign") > any valid cert.
+RESOLVED_SIGN="${DEVELOPER_ID:-}"
+if [ -z "$RESOLVED_SIGN" ]; then
+    RESOLVED_SIGN="$(security find-identity -v -p codesigning 2>/dev/null \
+        | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')"
+fi
+if [ -z "$RESOLVED_SIGN" ]; then
+    RESOLVED_SIGN="${SIGN_ID:-kitchen-sink codesign}"
+fi
+
 if [ "$DIST" = 1 ] && [ -n "${DEVELOPER_ID:-}" ]; then
     for f in "$APP/Contents/Resources/helpers-bin/"*; do
         codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$f" || exit 1
@@ -172,9 +188,23 @@ if [ "$DIST" = 1 ] && [ -n "${DEVELOPER_ID:-}" ]; then
             echo "build-app: Developer ID signing failed ($DEVELOPER_ID)" >&2; exit 1; }
     exit 0
 fi
-perl -e 'alarm 30; exec @ARGV' codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$APP" >/dev/null 2>&1 \
-    || { echo "build-app: codesign with '$SIGN_ID' failed — run 'ws permissions fix'" >&2; exit 1; }
+
+if [ "$DIST" = 1 ] && [ -d "$APP/Contents/Resources/helpers-bin" ]; then
+    for f in "$APP/Contents/Resources/helpers-bin/"*; do
+        [ -f "$f" ] || continue
+        perl -e 'alarm 30; exec @ARGV' codesign --force --sign "$RESOLVED_SIGN" --timestamp=none "$f" >/dev/null 2>&1 || true
+    done
+fi
+
+SIGN_OPTS=(--force --sign "$RESOLVED_SIGN" --identifier "$BUNDLE_ID" --timestamp=none)
+[ -f "$ROOT/entitlements.plist" ] && SIGN_OPTS+=(--entitlements "$ROOT/entitlements.plist")
+case "$RESOLVED_SIGN" in
+    *"Developer ID Application"*) SIGN_OPTS+=(--options runtime) ;;
+esac
+perl -e 'alarm 30; exec @ARGV' codesign "${SIGN_OPTS[@]}" "$APP" >/dev/null 2>&1 \
+    || { echo "build-app: codesign with '$RESOLVED_SIGN' failed — run 'make perms'" >&2; exit 1; }
 clear_cstemp
+echo "built $APP  [signed: $RESOLVED_SIGN]"
 
 [ "$DIST" = 1 ] && exit 0
 

@@ -673,6 +673,8 @@ pub struct ToolPanel {
     /// stays as typed (the debounce used to reformat it again at once).
     pp_replaced: Option<String>,
     pp_status: Option<(String, bool)>,
+    pp_clip_loaded: String,
+    pp_hide_at: Option<std::time::Instant>,
     /// Prettyprint: the text last colored (the highlight pass's guard).
     #[cfg(target_os = "macos")]
     pp_highlighted: String,
@@ -760,6 +762,8 @@ impl ToolPanel {
             pp_last_change: None,
             pp_replaced: None,
             pp_status: None,
+            pp_clip_loaded: String::new(),
+            pp_hide_at: None,
             #[cfg(target_os = "macos")]
             pp_highlighted: String::new(),
             ff_out: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -1382,6 +1386,19 @@ impl ToolPanel {
                 11 => {
                     self.copy_table(TableTarget::MarkdownFile);
                 }
+                12 => {
+                    // Cmd+Shift+C: copy plain Markdown table text directly.
+                    if let Some(r) = self.tt_result.clone().filter(|r| r.ok) {
+                        copy_text(r.markdown());
+                        self.set_tt_status(Some((
+                            format!("Copied Markdown table ({} × {})", r.columns, r.rows),
+                            false,
+                        )));
+                    } else {
+                        crate::platform::bell();
+                        self.set_tt_status(Some(("nothing to copy — no table found".to_string(), true)));
+                    }
+                }
                 HEADER_ICON_ID => {
                     if let Some(ch) = &self.chrome {
                         let r = ch.icon_button_rect();
@@ -1398,19 +1415,25 @@ impl ToolPanel {
             return;
         }
         match id {
-            HEADER_CLOSE_ID => self.hide(),
+            HEADER_CLOSE_ID => self.hand_back(),
             HEADER_ICON_ID => {
                 if let Some(ch) = &self.chrome {
                     let r = ch.icon_button_rect();
                     crate::app::menu::pop_status_menu(ch, r.x, r.max_y() + 4.0);
                 }
             }
-            10 | 11 => {
+            10 | 11 | 12 => {
                 match (self.kind, id) {
                     (ToolKind::PrettyPrint, 10) => {
                         if let Some(h) = &self.pp_handler {
                             let _: () = unsafe { objc2::msg_send![&**h, saveClicked: std::ptr::null::<objc2::runtime::AnyObject>()] };
                         }
+                    }
+                    (ToolKind::PrettyPrint, 12) => {
+                        if let Some(h) = &self.pp_handler {
+                            let _: () = unsafe { objc2::msg_send![&**h, copyClicked: std::ptr::null::<objc2::runtime::AnyObject>()] };
+                        }
+                        self.pp_hide_at = Some(std::time::Instant::now() + std::time::Duration::from_millis(450));
                     }
                     (ToolKind::PrettyPrint, _) => {
                         if let Some(h) = &self.pp_handler {
@@ -1580,13 +1603,13 @@ impl ToolPanel {
             };
             let (meta, buttons): (&str, Vec<(String, i32)>) = match self.kind {
                 ToolKind::PrettyPrint => (
-                    "paste JSON or XML below — auto-formats",
+                    "paste JSON or XML · ⌘↩ copy & close · ⌘S save · ⌘⇧C copy",
                     vec![("save file".into(), 10), ("copy contents".into(), 11)],
                 ),
                 ToolKind::HealthChecks => ("", vec![("copy output".into(), 10), ("copy config path".into(), 11)]),
                 ToolKind::Filefast => ("", Vec::new()),
                 ToolKind::TextTable => (
-                    "rows from OCR or paste · first row = header · ⌘↩ Outlook · ⌘⇧↩ Markdown file",
+                    "rows from OCR or paste · ⌘↩ Outlook · ⌘S Markdown file · ⌘⇧C Markdown text",
                     self.table_buttons(),
                 ),
             };
@@ -1836,6 +1859,15 @@ impl ToolPanel {
                         click.set(if key.shift { 11 } else { 10 });
                         return true;
                     }
+                    // Unified shortcuts: Cmd+S saves Markdown file, Cmd+Shift+C copies Markdown text.
+                    if key.cmd && !key.ctrl && !key.opt && !key.shift && key.key_code == 1 {
+                        click.set(11);
+                        return true;
+                    }
+                    if key.cmd && key.shift && !key.ctrl && !key.opt && key.key_code == 8 {
+                        click.set(12);
+                        return true;
+                    }
                     false
                 });
                 self.key_monitor = Some(monitor);
@@ -1902,6 +1934,36 @@ impl ToolPanel {
                         self.spec.save_dir.clone(),
                     );
                     self.pp_handler = Some(handler);
+                    // Unified shortcuts: Esc closes, Cmd+Return copies & closes,
+                    // Cmd+S saves to file, Cmd+Shift+C copies contents.
+                    let panel_ref = panel.clone();
+                    let click = self.click.clone();
+                    let esc_closed = self.esc_closed.clone();
+                    let monitor = crate::ui::popup::install_local_monitor(mtm, move |event| {
+                        if !panel_ref.isKeyWindow() {
+                            return false;
+                        }
+                        let key = crate::ui::popup::key_input_from_event(event);
+                        if key.key_code == crate::ui::popup::KEY_ESC && !key.cmd && !key.ctrl {
+                            esc_closed.set(true);
+                            click.set(crate::ui::chrome::HEADER_CLOSE_ID);
+                            return true;
+                        }
+                        if key.cmd && !key.ctrl && !key.opt && !key.shift && (key.key_code == crate::ui::popup::KEY_RETURN || key.key_code == 76) {
+                            click.set(12);
+                            return true;
+                        }
+                        if key.cmd && !key.ctrl && !key.opt && !key.shift && key.key_code == 1 {
+                            click.set(10);
+                            return true;
+                        }
+                        if key.cmd && key.shift && !key.ctrl && !key.opt && key.key_code == 8 {
+                            click.set(11);
+                            return true;
+                        }
+                        false
+                    });
+                    self.key_monitor = Some(monitor);
                 }
             }
             self.colors = Some(colors);
@@ -1915,6 +1977,7 @@ impl ToolPanel {
                     let out = self.ff_out.clone();
                     let pending = self.ff_pending.clone();
                     let esc_closed = self.esc_closed.clone();
+                    let status_label = self.ff_status_label.clone();
                     let monitor = crate::ui::popup::install_local_monitor(mtm, move |event| {
                         // This panel's events only (not `isKeyWindow`: opened from
                         // the palette it may not be key yet, and Tab then died).
@@ -1942,11 +2005,17 @@ impl ToolPanel {
                             panel_ref.orderOut(None);
                             return true;
                         }
-                        if key.key_code == crate::ui::popup::KEY_RETURN && !key.shift {
+                        let trigger_save = ((key.key_code == crate::ui::popup::KEY_RETURN || key.key_code == 76) && !key.shift)
+                            || (key.cmd && !key.ctrl && !key.opt && !key.shift && key.key_code == 1)
+                            || (key.cmd && key.shift && !key.ctrl && !key.opt && key.key_code == 8);
+                        if trigger_save {
                             let name = field.stringValue().to_string().trim().to_string();
                             let contents = paste.string().to_string();
                             if name.is_empty() || name.contains('/') || contents.is_empty() {
                                 crate::platform::bell();
+                                if let Some(l) = &status_label {
+                                    set_status_label(l, "Enter a valid file name and paste text first", true);
+                                }
                                 return true;
                             }
                             let _ = spawn_filefast(
@@ -2045,13 +2114,14 @@ impl ToolPanel {
             panel.orderFrontRegardless();
             panel.makeKeyWindow();
             if self.kind == ToolKind::Filefast {
-                // A fresh open starts clean: no leftover name, pasted text,
-                // status or result from the previous Create File.
+                // A fresh open starts clean, then auto-prefills the paste box
+                // from the clipboard so you only need to type a filename + Return.
                 if let Some(field) = &self.name_field {
                     field.setStringValue(&NSString::from_str(""));
                 }
                 if let Some(paste) = &self.paste {
-                    paste.setString(&NSString::from_str(""));
+                    let clip = crate::platform::get_text().unwrap_or_default();
+                    paste.setString(&NSString::from_str(&clip));
                 }
                 *self.ff_out.lock().unwrap() = None;
                 self.ff_hide_at = None;
@@ -2063,6 +2133,22 @@ impl ToolPanel {
                     let responder: &objc2_app_kit::NSResponder = &**field;
                     panel.makeFirstResponder(Some(responder));
                 }
+            }
+            if self.kind == ToolKind::PrettyPrint {
+                if let Some(editor) = &self.editor {
+                    // Fresh clipboard text replaces the editor and triggers auto-format.
+                    if let Some(clip) = crate::platform::get_text() {
+                        if !clip.trim().is_empty() && clip != self.pp_clip_loaded {
+                            editor.setString(&NSString::from_str(&clip));
+                            self.pp_clip_loaded = clip;
+                            self.pp_replaced = None;
+                            self.pp_highlighted.clear();
+                        }
+                    }
+                    let responder: &objc2_app_kit::NSResponder = &**editor;
+                    panel.makeFirstResponder(Some(responder));
+                }
+                self.pp_hide_at = None;
             }
             if self.kind == ToolKind::TextTable {
                 if let Some(editor) = &self.editor {
@@ -2176,6 +2262,12 @@ impl ToolPanel {
                     let seen = self.pp_last_seen.clone();
                     self.apply_pp_highlight(Some(&seen));
                 }
+                if let Some(at) = self.pp_hide_at {
+                    if std::time::Instant::now() >= at {
+                        self.pp_hide_at = None;
+                        self.hand_back();
+                    }
+                }
             }
             // `poll_table` (every platform) does the work.
             ToolKind::TextTable => {}
@@ -2215,7 +2307,7 @@ impl ToolPanel {
                 if let Some(at) = self.ff_hide_at {
                     if std::time::Instant::now() >= at {
                         self.ff_hide_at = None;
-                        self.hide();
+                        self.hand_back();
                     }
                 }
             }

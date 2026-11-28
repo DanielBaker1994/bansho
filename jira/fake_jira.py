@@ -3,7 +3,7 @@
 
     python3 fake_jira.py serve [--port 8766] [--seed 7] [--issues 40]
 
-A real HTTP server on 127.0.0.1 (bin: `./ws fake jira-site start|stop`) the
+A real HTTP server on 127.0.0.1 (bin: `ws_fake_jira_site start|stop`) the
 poller and the Jira window can talk to by hand. Faker makes the titles and
 people when installed (seeded); without it a word list does.
 

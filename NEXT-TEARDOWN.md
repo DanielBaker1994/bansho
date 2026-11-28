@@ -13,7 +13,7 @@ Written 2026-11-23 for the next agent. Delete this file when the work below is d
    Table, Find Recent Files, Hyper+X screenshot); notify/, settings_hub/, health checks.
 2. Commit straight to `main`, one commit per theme, evidence in the message. Stage explicit
    paths when a worker is editing in parallel.
-3. Don't run `./ws build`, `run_flows.py` or anything `--gui` unprompted: it kills /
+3. Don't run `make`, `run_flows.py` or anything `--gui` unprompted: it kills /
    relaunches the owner's app or takes over the screen. `cargo build --release` is fine.
 4. DeepSeek workers: `opencode-go/deepseek-v4.1-flash` only (v4-pro is blacklisted); 5+ in
    parallel is fine.
@@ -78,7 +78,7 @@ Gates: `git grep` for every deleted filename returns nothing; `readlink CLAUDE.m
   wipes `.build/SwiftTerm`; `bin/preflight.sh` swiftc "terminal shim" check (~208-213);
   `jira/jira-doctor.sh` Nerd-Font "terminal drawer glyphs" check (~56-60);
   `bin/grant-permissions.sh` microphone/speech grants (no Rust user — verify first).
-Gates: `bash -n` each edited script, `./ws help`, `./ws test config`.
+Gates: `bash -n` each edited script, `make help`, `make test SUITE=config`.
 
 ### 3. Riskier DRY — Opus, or Sonnet with owner sign-off and a live UI check
 - Code-signing identity create/validate duplicated inside `bin/lib.sh`

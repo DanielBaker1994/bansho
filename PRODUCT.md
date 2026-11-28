@@ -71,8 +71,8 @@ In priority order:
 - Configured through `commands.toml` plus a personal override in
   `~/.config/kitchen-sink-local/` (hand-edited or through the ws-settings
   TUI). Themes, presets and header styles switch live.
-- Installed two ways: from the repo checkout (`./ws build`) or from the DMG
-  (everyone else; `./ws dmg` notarizes unless `--no-notarize`). The hotkeys
+- Installed two ways: from the repo checkout (`make` / `make install`) or from the DMG
+  (everyone else; `make dmg`). The hotkeys
   come with the app (the quick agent's login item), so a DMG install needs
   no hotkey daemon; "Hyper" itself is a Karabiner caps-lock mapping, or set
   `quick-hotkey-*` to plain combos.

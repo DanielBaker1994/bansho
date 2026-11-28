@@ -105,6 +105,18 @@ pub trait FilesHost: Sized + 'static {
     fn later(f: impl FnOnce(&Self) + Send + 'static);
     /// Remember a view preference (text zoom, preview shown). Default: no-op.
     fn files_remember(&self, _key: &str, _value: &str) {}
+    /// Toggle Find Recent Files' Hyper+S quick-pin mode (quick agent only).
+    fn files_toggle_quick_pin(&self) {}
+    /// True when the filter/search field currently has a non-empty text selection.
+    fn files_filter_has_selection(&self) -> bool {
+        self.files_surface(|b| {
+            b.view
+                .as_ref()
+                .and_then(|v| v.search_field().currentEditor())
+                .is_some_and(|e| e.selectedRange().length > 0)
+        })
+        .unwrap_or(false)
+    }
 
     // -- provided: the shared actions --------------------------------------
 
@@ -308,7 +320,7 @@ pub trait FilesHost: Sized + 'static {
             120 if !cmd && !ctrl => self.files_begin_rename(None),
             51 if cmd_only && in_list => self.files_trash(),
             2 if cmd_only && in_list => self.files_duplicate(),
-            8 if cmd_only && in_list => self.files_copy(),
+            8 if cmd_only && (in_list || (text && !self.files_filter_has_selection())) => self.files_copy(),
             7 if cmd_only && in_list => self.files_cut(),
             9 if cmd && !shift && !ctrl && in_list => self.files_paste(opt),
             6 if cmd && !shift && in_list => match FileOps::undo(FileOps::shared()) {
@@ -466,6 +478,7 @@ pub trait FilesHost: Sized + 'static {
                 }
             }
             E::Escape => self.files_escape(),
+            E::ToggleQuickPin => self.files_toggle_quick_pin(),
             E::Tab(i) => {
                 self.files_surface(|b| b.handle(E::Tab(i)));
                 self.files_relayout();

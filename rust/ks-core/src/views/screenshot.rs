@@ -327,6 +327,8 @@ pub struct MergeStripLayout {
     pub hint: Rect,
     /// The stacking toggle: [vertical, horizontal].
     pub direction: [Rect; 2],
+    /// Toggle numbered discs on/off in the merged image.
+    pub numbers: Rect,
     /// One row per slot, top to bottom (slot 0 = photo 1).
     pub rows: Vec<Rect>,
 }
@@ -360,7 +362,7 @@ impl MergeStrip {
             return None;
         }
         let avail = (bounds.h - top - 2.0 * Self::INSET).max(1.0);
-        let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + Self::GAP;
+        let chrome = 2.0 * Self::PAD + Self::HINT + Self::TOGGLE + 4.0 + Self::TOGGLE + Self::GAP;
         let per = ((avail - chrome + Self::GAP) / n as f64 - Self::GAP).floor();
         let row = per.clamp(Self::MIN_ROW, Self::ROW);
         let h = chrome + n as f64 * row + (n as f64 - 1.0) * Self::GAP;
@@ -373,7 +375,8 @@ impl MergeStrip {
             Rect::new(x0 + Self::PAD, hint.max_y(), half, Self::TOGGLE),
             Rect::new(x0 + Self::PAD + half, hint.max_y(), iw - half, Self::TOGGLE),
         ];
-        let top = hint.max_y() + Self::TOGGLE + Self::GAP;
+        let numbers = Rect::new(x0 + Self::PAD, hint.max_y() + Self::TOGGLE + 4.0, iw, Self::TOGGLE);
+        let top = numbers.max_y() + Self::GAP;
         let rows = (0..n)
             .map(|i| {
                 Rect::new(
@@ -384,7 +387,7 @@ impl MergeStrip {
                 )
             })
             .collect();
-        Some(MergeStripLayout { strip, hint, direction, rows })
+        Some(MergeStripLayout { strip, hint, direction, numbers, rows })
     }
 
     /// The row under `p`.
@@ -413,6 +416,8 @@ pub struct MergeEdit {
     pub paths: Vec<String>,
     pub images: Vec<BaseImage>,
     pub horizontal: bool,
+    /// Whether numbered discs (1, 2, 3...) + their gutter are included in the merged image.
+    pub show_numbers: bool,
     /// Screenshot pixels per gutter point (the stack is built in pixels).
     pub px: f64,
     pub layout: MergeLayout,
@@ -2304,6 +2309,9 @@ pub struct ShotSession {
     pub recent_requested: bool,
     /// V: record the selection as a video once the overlay closes.
     pub record_requested: bool,
+    /// Open Text to Table immediately after OCR finishes (Shift+drag in Copy Text
+    /// mode or Cmd+Shift+T in Screenshot mode).
+    pub open_text_table: bool,
     /// Cmd+T: the controller re-runs the capture of this area after the delay.
     pub retake_requested: bool,
     /// The recents grid is open (the pill's third stop). Kept in sync by the
@@ -2379,6 +2387,7 @@ impl ShotSession {
             outcome: None,
             recent_requested: false,
             record_requested: false,
+            open_text_table: false,
             retake_requested: false,
             recent_open: false,
             chrome_rects: std::cell::Cell::new(None),
@@ -2938,6 +2947,11 @@ impl ShotSession {
             self.chrome_press = Some(ChromePress::Dead);
             return true;
         }
+        if l.numbers.contains_point(p) {
+            self.toggle_merge_numbers();
+            self.chrome_press = Some(ChromePress::Dead);
+            return true;
+        }
         match MergeStrip::row_at(&l, p) {
             Some(i) => {
                 if let Some(m) = self.merge.as_mut() {
@@ -2961,7 +2975,8 @@ impl ShotSession {
         let mut order: Vec<usize> = (0..n).collect();
         move_item(&mut order, from, to);
         let h = m.horizontal;
-        self.rebuild_merge(&order, h)
+        let nums = m.show_numbers;
+        self.rebuild_merge(&order, h, nums)
     }
 
     /// Stack the merged photos the other way (the strip's ↓ / → toggle):
@@ -2974,7 +2989,18 @@ impl ShotSession {
             return false;
         }
         let order: Vec<usize> = (0..m.images.len()).collect();
-        self.rebuild_merge(&order, want)
+        let nums = m.show_numbers;
+        self.rebuild_merge(&order, want, nums)
+    }
+
+    /// Toggle numbered counter discs (and their gutter) on/off in the merged stack.
+    #[cfg(target_os = "macos")]
+    pub fn toggle_merge_numbers(&mut self) -> bool {
+        let Some(m) = self.merge.as_ref() else { return false };
+        let order: Vec<usize> = (0..m.images.len()).collect();
+        let h = m.horizontal;
+        let want = !m.show_numbers;
+        self.rebuild_merge(&order, h, want)
     }
 
     /// Rebuild a merged stack with its photos in `order` (`order[slot]` =
@@ -2984,7 +3010,7 @@ impl ShotSession {
     /// the stack had to change size to fit). The selection becomes the new
     /// stack. Clears undo: the old snapshots belong to the old canvas.
     #[cfg(target_os = "macos")]
-    fn rebuild_merge(&mut self, order: &[usize], horizontal: bool) -> bool {
+    fn rebuild_merge(&mut self, order: &[usize], horizontal: bool, show_numbers: bool) -> bool {
         let mcfg = self.cfg.merge.clone();
         let outline = self.cfg.counter_outline;
         let Some(m) = self.merge.as_ref() else { return false };
@@ -3004,7 +3030,8 @@ impl ShotSession {
             })
             .collect();
         let gap = mcfg.gap * m.px;
-        let layout = merge_layout(&sizes, horizontal, mcfg.gutter * m.px, gap, gap);
+        let gutter = if show_numbers { mcfg.gutter * m.px } else { 0.0 };
+        let layout = merge_layout(&sizes, horizontal, gutter, gap, gap);
         let stage = merge_stage_left(
             layout.width,
             layout.height,
@@ -3038,10 +3065,24 @@ impl ShotSession {
         };
         let old_rects: Vec<Rect> = m.layout.images.iter().map(|r| to_pt(&m.stage, *r)).collect();
         let new_rects: Vec<Rect> = layout.images.iter().map(|r| to_pt(&stage, *r)).collect();
-        let labels = merge_labels(&stage, &layout, &mcfg, m.px, outline);
+        let labels = if show_numbers {
+            merge_labels(&stage, &layout, &mcfg, m.px, outline)
+        } else {
+            Vec::new()
+        };
         // Old stage points per new stage point (1 unless the fit changed).
         let ratio = (stage.fit / stage.scale) / (m.stage.fit / m.stage.scale);
         let display = m.display;
+        let mut had_numbers = false;
+        self.doc.objects.retain(|o| {
+            let is_slot = o.tool == ShotTool::Counter && o.fixed_number && o.number >= 1 && (o.number as usize) <= n;
+            if is_slot {
+                had_numbers = true;
+                show_numbers
+            } else {
+                true
+            }
+        });
         for o in self.doc.objects.iter_mut() {
             if o.tool == ShotTool::Counter && o.fixed_number && o.number >= 1 && (o.number as usize) <= n {
                 // A slot number: it stays "k" and goes to slot k's cell.
@@ -3059,6 +3100,11 @@ impl ShotSession {
                 .map(|p| Point::new(z.x + (p.x - a.x) * ratio, z.y + (p.y - a.y) * ratio))
                 .collect();
         }
+        if show_numbers && !had_numbers {
+            let mut rest = std::mem::take(&mut self.doc.objects);
+            self.doc.objects = labels;
+            self.doc.objects.append(&mut rest);
+        }
         let Some(m) = self.merge.as_mut() else { return false };
         m.paths = order.iter().map(|&i| m.paths[i].clone()).collect();
         m.images = images;
@@ -3066,6 +3112,7 @@ impl ShotSession {
         m.stage = stage.clone();
         m.canvas = canvas_size;
         m.horizontal = horizontal;
+        m.show_numbers = show_numbers;
         m.drag = None;
         self.doc.clear_history();
         self.doc.selected = None;
@@ -3166,7 +3213,7 @@ impl ShotSession {
         let target = self.active_style_tool()?;
         let sel = self.selection?;
         let disp = self.displays.get(d)?;
-        let ring = ButtonRing::layout(sel, disp.bounds(), self.cfg.buttons.len(), self.cfg.button_size);
+        let ring = ButtonRing::layout_split(sel, disp.bounds(), &self.cfg.buttons, self.cfg.button_size);
         let side_x = self.panel_layout(d).map(|l| l.panel.max_x()).unwrap_or(0.0);
         Some(ShotQuickBar::layout(
             sel,
@@ -3328,6 +3375,11 @@ impl ShotSession {
             PanelHit::Align(i) => {
                 if self.text_section_shown() {
                     self.set_text_style(|st| st.align = i as i64);
+                }
+            }
+            PanelHit::Font => {
+                if self.text_section_shown() {
+                    self.cycle_font_family(1);
                 }
             }
             PanelHit::LayerRow(r) => {
@@ -3604,7 +3656,7 @@ impl ShotSession {
         let sel = self.selection?;
         let disp = self.displays.get(d)?;
         let layout =
-            ButtonRing::layout(sel, disp.bounds(), self.cfg.buttons.len(), self.cfg.button_size);
+            ButtonRing::layout_split(sel, disp.bounds(), &self.cfg.buttons, self.cfg.button_size);
         ring_index_at(&layout.frames, p)
     }
 
@@ -3618,7 +3670,7 @@ impl ShotSession {
             return false;
         };
         let layout =
-            ButtonRing::layout(sel, disp.bounds(), self.cfg.buttons.len(), self.cfg.button_size);
+            ButtonRing::layout_split(sel, disp.bounds(), &self.cfg.buttons, self.cfg.button_size);
         layout
             .frames
             .get(i)
@@ -3798,6 +3850,12 @@ impl ShotSession {
             return true;
         }
         if (k.cmd || k.ctrl) && k.shift && is_c {
+            self.finish(ShotOutcome::Text);
+            return true;
+        }
+        // Cmd+Shift+T: OCR the active selection and open Text to Table directly.
+        if k.cmd && k.shift && ch == Some('t') && self.selection.is_some() {
+            self.open_text_table = true;
             self.finish(ShotOutcome::Text);
             return true;
         }
@@ -4089,6 +4147,12 @@ impl ShotSession {
             ShotTool::Accept => self.finish(ShotOutcome::Accept),
             ShotTool::Exit => self.finish(ShotOutcome::Abort),
             ShotTool::Pin => self.finish(ShotOutcome::Pin),
+            ShotTool::Record => {
+                if self.selection.is_some() {
+                    self.record_requested = true;
+                    self.finish(ShotOutcome::Abort);
+                }
+            }
             ShotTool::CopyText => self.finish(ShotOutcome::Text),
             ShotTool::Recent => self.recent_requested = true,
             ShotTool::SizeUp => self.change_size(1),
@@ -4663,6 +4727,7 @@ impl ShotSession {
                     }
                 }
                 if self.text_mode && self.selection.is_some() {
+                    self.open_text_table = shift;
                     self.finish(ShotOutcome::Text);
                     return;
                 }
@@ -5013,8 +5078,8 @@ impl ShotWheel {
 pub struct ShotLoupe;
 
 impl ShotLoupe {
-    pub const SIDE: f64 = 132.0;
-    pub const PX: i64 = 15;
+    pub const SIDE: f64 = 108.0;
+    pub const PX: i64 = 21;
 
     /// The `ShotLoupe.update` origin: 24pt down-right of the pointer, flipped
     /// to the opposite side when the frame would overflow `bounds`.
@@ -5468,6 +5533,8 @@ pub enum PanelHit {
     Style(usize),
     /// Text: align left / centre / right (0…2).
     Align(usize),
+    /// Text: font family cycler pill.
+    Font,
     /// Layers: list row (0 = the topmost object).
     LayerRow(usize),
     LayerDelete,
@@ -5499,6 +5566,7 @@ pub struct PanelLayout {
     pub text_label: Rect,
     pub styles: [Rect; 4],
     pub aligns: [Rect; 3],
+    pub font: Rect,
     /// Layers section: the list (rows of `LAYER_ROW` points) + its buttons.
     pub layers_label: Rect,
     pub layers: Rect,
@@ -5518,6 +5586,7 @@ impl PanelLayout {
             "gridDown": r(self.grid_down), "gridUp": r(self.grid_up),
             "styles": self.styles.iter().map(|x| r(*x)).collect::<Vec<_>>(),
             "aligns": self.aligns.iter().map(|x| r(*x)).collect::<Vec<_>>(),
+            "font": r(self.font),
             "layers": r(self.layers), "layerDelete": r(self.layer_delete),
             "layerUp": r(self.layer_up), "layerDown": r(self.layer_down),
         })
@@ -5604,7 +5673,9 @@ impl ShotSidePanel {
         let ax = p + 4.0 * (bw + 4.0) + 8.0;
         let aw = ((width - p - ax) / 3.0).floor();
         let aligns = [0.0, 1.0, 2.0].map(|i| at(ax + i * aw, y, aw - 2.0, 26.0));
-        y += 40.0;
+        y += 32.0;
+        let font = at(p, y, iw, 24.0);
+        y += 34.0;
         // Layers: the list fills the rest, buttons always fit inside the panel.
         let layers_label = at(p, y, iw, 18.0);
         y += 22.0;
@@ -5635,6 +5706,7 @@ impl ShotSidePanel {
             text_label,
             styles,
             aligns,
+            font,
             layers_label,
             layers,
             layer_delete,
@@ -5658,6 +5730,7 @@ impl ShotSidePanel {
             (l.grid_box, PanelHit::Grid),
             (l.grid_down, PanelHit::GridDown),
             (l.grid_up, PanelHit::GridUp),
+            (l.font, PanelHit::Font),
             (l.layer_delete, PanelHit::LayerDelete),
             (l.layer_up, PanelHit::LayerUp),
             (l.layer_down, PanelHit::LayerDown),
@@ -7436,7 +7509,7 @@ mod overlay {
         let Some(display) = session.displays.get(d) else {
             return;
         };
-        let layout = ButtonRing::layout(sel, display.bounds(), cfg.buttons.len(), cfg.button_size);
+        let layout = ButtonRing::layout_split(sel, display.bounds(), &cfg.buttons, cfg.button_size);
         // The discs are filled here; their SF Symbol glyphs are painted per
         // frame by `draw_symbol` below (and the size badge by its number).
         for (t, f) in cfg.buttons.iter().zip(layout.frames.iter()) {
@@ -7764,10 +7837,12 @@ mod overlay {
         }
     }
 
-    /// `ShotLoupe`: the magnified crop of the frozen capture.
+    /// `ShotLoupe`: a crisp, circular pixel magnifier with a center-pixel
+    /// target reticle, subtle crosshairs, and a live hex swatch readout below.
     fn draw_loupe(ctx: &CGContext, session: &ShotSession, full: Rect, d: usize, p: Point) {
         let side = ShotLoupe::SIDE;
-        let size = super::Size::new(side, side + 22.0);
+        let pill_h = 22.0;
+        let size = super::Size::new(side, side + pill_h + 6.0);
         let o = ShotLoupe::origin(p, size, full);
         let circle = Rect::new(o.x, o.y, side, side);
         let Some(base) = session.base_images.get(d).and_then(|b| b.as_deref()) else {
@@ -7780,17 +7855,70 @@ mod overlay {
         let cx = p.x * scale;
         let cy = p.y * scale;
         let half = (ShotLoupe::PX as f64) / 2.0;
+        // Draw magnified crop clipped cleanly inside the circular lens.
+        CGContext::save_g_state(Some(ctx));
+        CGContext::add_ellipse_in_rect(Some(ctx), cg_rect(circle));
+        CGContext::clip(Some(ctx));
+        set_fill(ctx, ShotColor::BLACK);
+        CGContext::fill_rect(Some(ctx), cg_rect(circle));
         if let Some(crop) = objc2_core_graphics::CGImage::with_image_in_rect(
             Some(base),
             cg_rect(Rect::new(cx - half, cy - half, ShotLoupe::PX as f64, ShotLoupe::PX as f64)),
         ) {
-            set_fill(ctx, ShotColor::BLACK);
-            CGContext::fill_ellipse_in_rect(Some(ctx), cg_rect(circle));
             shot_cg::draw_image(ctx, &crop, circle, false);
         }
-        set_stroke(ctx, cfg_uicolor(session));
+        // Subtle crosshair ticks leading toward the center pixel.
+        let step = (side / ShotLoupe::PX as f64).max(4.0);
+        let mid_x = circle.mid_x();
+        let mid_y = circle.mid_y();
+        let cell = Rect::new(
+            (mid_x - step / 2.0).round(),
+            (mid_y - step / 2.0).round(),
+            step.round().max(4.0),
+            step.round().max(4.0),
+        );
+        set_stroke(ctx, ShotColor::WHITE.with_alpha(0.35));
+        CGContext::set_line_width(Some(ctx), 1.0);
+        let segments = [
+            (Point::new(circle.min_x() + 6.0, mid_y), Point::new(cell.min_x() - 2.0, mid_y)),
+            (Point::new(cell.max_x() + 2.0, mid_y), Point::new(circle.max_x() - 6.0, mid_y)),
+            (Point::new(mid_x, circle.min_y() + 6.0), Point::new(mid_x, cell.min_y() - 2.0)),
+            (Point::new(mid_x, cell.max_y() + 2.0), Point::new(mid_x, circle.max_y() - 6.0)),
+        ];
+        for (a, b) in segments {
+            CGContext::begin_path(Some(ctx));
+            CGContext::move_to_point(Some(ctx), a.x, a.y);
+            CGContext::add_line_to_point(Some(ctx), b.x, b.y);
+            CGContext::stroke_path(Some(ctx));
+        }
+        // Double-stroked center-pixel target box (visible on both light and dark pixels).
+        set_stroke(ctx, ShotColor::BLACK.with_alpha(0.9));
         CGContext::set_line_width(Some(ctx), 2.0);
+        CGContext::stroke_rect(Some(ctx), cg_rect(cell));
+        set_stroke(ctx, ShotColor::WHITE);
+        CGContext::set_line_width(Some(ctx), 1.0);
+        CGContext::stroke_rect(Some(ctx), cg_rect(cell.inset(0.5, 0.5)));
+        CGContext::restore_g_state(Some(ctx));
+
+        // Lens ring.
+        set_stroke(ctx, ShotColor::BLACK.with_alpha(0.55));
+        CGContext::set_line_width(Some(ctx), 3.0);
         CGContext::stroke_ellipse_in_rect(Some(ctx), cg_rect(circle));
+        set_stroke(ctx, cfg_uicolor(session));
+        CGContext::set_line_width(Some(ctx), 1.75);
+        CGContext::stroke_ellipse_in_rect(Some(ctx), cg_rect(circle));
+
+        // Live color swatch + hex readout pill below the lens.
+        if let Some(sampled) = shot_cg::sample_color(base, scale, p) {
+            let pill = Rect::new(o.x + 4.0, circle.max_y() + 5.0, side - 8.0, pill_h);
+            fill_round(ctx, pill, 6.0, ShotColor::new_a(0.08, 0.08, 0.10, 0.92));
+            stroke_round(ctx, pill, 6.0, ShotColor::WHITE.with_alpha(0.22), 1.0);
+            let sw = Rect::new(pill.x + 6.0, pill.mid_y() - 5.5, 11.0, 11.0);
+            fill_round(ctx, sw, 3.0, sampled);
+            stroke_round(ctx, sw, 3.0, ShotColor::WHITE.with_alpha(0.6), 0.75);
+            let hex = sampled.hex().to_uppercase();
+            draw_text_at(ctx, &hex, sw.max_x() + 6.0, pill.y + 4.0, 11.0, ShotColor::WHITE, true);
+        }
     }
 
     fn cfg_uicolor(session: &ShotSession) -> ShotColor {
@@ -8011,6 +8139,12 @@ mod overlay {
             toggle(*r, st.align == i as i64);
             draw_symbol(["text.alignleft", "text.aligncenter", "text.alignright"][i], *r, 13.0, false, dim(fg));
         }
+        // Font family cycler pill (JetBrains Mono / Fira Code / System Sans / Avenir Next).
+        fill_round(ctx, l.font, 6.0, ShotColor::WHITE.with_alpha(if text_on { 0.12 } else { 0.06 }));
+        stroke_round(ctx, l.font, 6.0, ShotColor::WHITE.with_alpha(if text_on { 0.3 } else { 0.12 }), 1.0);
+        let fam = &st.family;
+        let fam_name = if fam.is_empty() { "System Sans" } else { fam.as_str() };
+        draw_text_centered(ctx, &format!("Font: {fam_name} \u{2304}"), l.font, 11.5, dim(fg), false);
 
         // Layers: topmost first, the selected row highlighted.
         draw_text_at(ctx, &labels.layers, l.layers_label.x, l.layers_label.y, 13.0, fg, true);
@@ -8058,6 +8192,21 @@ mod overlay {
         fill_round(ctx, Rect::new(on.x + 2.0, on.y + 2.0, on.w - 4.0, on.h - 4.0), 5.0, ui);
         draw_text_centered(ctx, &cfg.merge.vertical_label, v, 10.0, fg.with_alpha(if m.horizontal { 0.6 } else { 1.0 }), !m.horizontal);
         draw_text_centered(ctx, &cfg.merge.horizontal_label, h, 10.0, fg.with_alpha(if m.horizontal { 1.0 } else { 0.6 }), m.horizontal);
+        // Numbers toggle pill: include/omit numbered discs & gutter in the merged shot.
+        fill_round(
+            ctx,
+            l.numbers,
+            6.0,
+            if m.show_numbers { ui.with_alpha(0.85) } else { ShotColor::WHITE.with_alpha(0.08) },
+        );
+        draw_text_centered(
+            ctx,
+            if m.show_numbers { "\u{2713} Numbers" } else { "Numbers: Off" },
+            l.numbers,
+            10.0,
+            fg.with_alpha(if m.show_numbers { 1.0 } else { 0.65 }),
+            m.show_numbers,
+        );
         let order = super::merge_preview_order(m.images.len(), m.drag);
         let dragged = m.drag.map(|(from, _)| from);
         for (slot, row) in l.rows.iter().enumerate() {
@@ -8794,9 +8943,20 @@ pub mod recent_grid {
                     }
                 }
                 let picking = e.modifierFlags().intersects(PICK_MODS);
-                let Some(entry) = self.index_at(p.x, p.y).and_then(|i| self.ivars().entries.borrow().get(i).cloned()) else {
+                let Some(idx) = self.index_at(p.x, p.y) else {
                     return;
                 };
+                let Some(entry) = self.ivars().entries.borrow().get(idx).cloned() else {
+                    return;
+                };
+                // Quick 1-click delete badge on the hovered cell (when not Shift-picking).
+                if !picking && self.ivars().picked.borrow().is_empty() && self.trash_rect(idx).contains(p.x, p.y) {
+                    let cb = self.ivars().on_trash.borrow().clone();
+                    if let Some(cb) = cb {
+                        cb(entry);
+                    }
+                    return;
+                }
                 if picking {
                     self.toggle_pick(&entry.path);
                     return;
@@ -9053,6 +9213,11 @@ pub mod recent_grid {
             Rect::new(PAD + c * (CELL_W + GAP), HEAD_H + PAD + r * (CELL_H + GAP) - self.ivars().scroll.get(), CELL_W, CELL_H)
         }
 
+        fn trash_rect(&self, i: usize) -> Rect {
+            let c = self.cell(i);
+            Rect::new(c.x + c.width - 24.0, c.y + 6.0, 18.0, 18.0)
+        }
+
         fn index_at(&self, x: f64, y: f64) -> Option<usize> {
             if y <= HEAD_H {
                 return None;
@@ -9141,6 +9306,11 @@ pub mod recent_grid {
                     );
                 } else if self.ivars().hover.get() == Some(i) {
                     style::stroke_rounded(well, 8.0, 2.0, self.ivars().ui.get());
+                    if self.ivars().picked.borrow().is_empty() {
+                        let tr = self.trash_rect(i);
+                        style::fill_rounded(tr, 9.0, Rgba::new(0.08, 0.08, 0.10, 0.85));
+                        style::draw_text_centered("\u{00d7}", tr, &style::system_font(12.0, Weight::Bold), white(0.9));
+                    }
                 }
                 style::draw_text(&age(e.at, now), c.x + 2.0, well.y + well.height + 4.0, &age_font, white(0.6));
             }
@@ -10871,6 +11041,7 @@ impl ScreenshotController {
                 paths: readable,
                 images: images.clone(),
                 horizontal,
+                show_numbers: true,
                 px,
                 layout: layout.clone(),
                 stage: stage.clone(),
@@ -11154,6 +11325,7 @@ impl ScreenshotController {
         // Every capture that was not cancelled (and a retake / recording)
         // remembers its area for L and `--last-region`.
         let retake = self.session.as_ref().is_some_and(|s| s.retake_requested);
+        let open_text_table = self.session.as_ref().is_some_and(|s| s.open_text_table);
         let keep_region = outcome != ShotOutcome::Abort
             || self.session.as_ref().is_some_and(|s| s.retake_requested || s.record_requested);
         if keep_region {
@@ -11211,6 +11383,9 @@ impl ScreenshotController {
                 self.history.record_png(png, cfg.history.max(0) as usize);
             }
             self.deliver_text(&img, &cfg, &args);
+            if open_text_table && self.last_output["chars"].as_u64().unwrap_or(0) > 0 {
+                crate::app::hooks::open_text_table();
+            }
             return;
         }
         self.last_output = json!({
@@ -11638,7 +11813,7 @@ impl ScreenshotController {
                 "h": sel.h,
             });
             let layout =
-                ButtonRing::layout(sel, d.bounds(), s.cfg.buttons.len(), s.cfg.button_size);
+                ButtonRing::layout_split(sel, d.bounds(), &s.cfg.buttons, s.cfg.button_size);
             st["buttons"] = json!(s
                 .cfg
                 .buttons
@@ -12542,7 +12717,7 @@ mod tests {
         let d = ScreenshotConfig::default();
         assert!(d.enabled);
         assert_eq!(d.button_size, 34.0);
-        assert_eq!(d.buttons.len(), 19, "default ring has no inert size badge or pin");
+        assert_eq!(d.buttons.len(), 17, "default ring = 11 drawing tools + 6 actions");
         assert_eq!(d.save_path, "~/Desktop");
         assert_eq!(d.user_colors.first(), Some(&None), "picker swatch first");
 
@@ -13223,6 +13398,7 @@ mod tests {
             paths: vec!["1.png".into(), "2.png".into(), "3.png".into()],
             images,
             horizontal: false,
+            show_numbers: true,
             px,
             layout: layout.clone(),
             stage: stage.clone(),
@@ -13303,6 +13479,7 @@ mod tests {
             paths: vec!["a".into(), "b".into(), "c".into()],
             images,
             horizontal: false,
+            show_numbers: true,
             px: 1.0,
             layout: merge_layout(&[], false, 0.0, 0.0, 0.0),
             stage: st,
@@ -13561,7 +13738,7 @@ mod tests {
         assert_eq!(st["selection"]["w"], 300.0);
         assert_eq!(
             st["buttons"].as_array().unwrap().len(),
-            19,
+            17,
             "one button per ring tool"
         );
         assert_eq!(st["buttons"][0]["name"], "text");
@@ -14103,10 +14280,10 @@ mod tests {
 
         let mut s = session();
         s.test_select(Rect::new(300.0, 300.0, 200.0, 200.0), Some(0));
-        let layout = ButtonRing::layout(
+        let layout = ButtonRing::layout_split(
             s.selection.unwrap(),
             s.displays[0].bounds(),
-            s.cfg.buttons.len(),
+            &s.cfg.buttons,
             s.cfg.button_size,
         );
         let f = layout.frames[0];

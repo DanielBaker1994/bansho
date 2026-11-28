@@ -225,7 +225,7 @@ def prepare_fresh_app() -> str:
         raise SystemExit("cargo build failed:\n" + r.stderr[-3000:])
     installed = os.path.join(ROOT, "kitchen-sink.app")
     if not os.path.isdir(installed):
-        raise SystemExit("missing kitchen-sink.app (run ./ws build once)")
+        raise SystemExit("missing kitchen-sink.app (run make once)")
     target_bin = os.path.join(FRESH_APP, "Contents", "MacOS", "kitchen-sink")
     if os.path.exists(target_bin) and os.path.getmtime(target_bin) >= os.path.getmtime(RELEASE_BIN):
         return FRESH_APP

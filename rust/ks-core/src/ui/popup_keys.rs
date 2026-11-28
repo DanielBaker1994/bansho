@@ -49,9 +49,9 @@ pub fn cmd_edit_in_popup(event: &NSEvent) -> bool {
     let is_text = as_any(&*r).downcast_ref::<objc2_app_kit::NSText>().is_some();
     let is_terminal = window.title().to_string() == "terminal";
     // Find Recent Files: Cmd+C with no text selected in the filter
-    // field copies the selected row's path (`paths_key`), without
-    // needing a click to activate the app first.
-    if selector == sel!(copy:) && window.title().to_string() == "paths" {
+    // field copies the selected row (`files_finder_key` / `paths_key`),
+    // without needing a click to activate the app first.
+    if selector == sel!(copy:) && matches!(window.title().to_string().as_str(), "paths" | "Recent files") {
         let has_sel = as_any(&*r)
             .downcast_ref::<objc2_app_kit::NSText>()
             .is_some_and(|t| t.selectedRange().length > 0);

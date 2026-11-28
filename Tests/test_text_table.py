@@ -2,7 +2,7 @@
 """text_table — delimiter detection, normalization, the format registry and
 the file-based CLI (the "Text to Table" panel's engine).
 
-    python3 Tests/test_text_table.py      # or: ./ws test text-table
+    python3 Tests/test_text_table.py      # or: make test SUITE=text-table
 """
 from __future__ import annotations
 

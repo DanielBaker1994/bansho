@@ -2226,7 +2226,7 @@ impl FileBrowser {
                     self.cd(&path);
                 }
             }
-            E::Sidebar(_) => {}
+            E::Sidebar(_) | E::ToggleQuickPin => {}
         }
     }
 

@@ -63,40 +63,42 @@ in Nov 2026 by owner decision.
 ## Build / run / test
 
 ```bash
-./ws                        # interactive menu; ./ws help lists everything
-./ws build                  # cargo build + sign + relaunch (exit 0 = OK)
-./ws build --force          # rebuild even if up to date
-./ws build --build-only     # build, don't relaunch (WS_BUILD_ONLY=1)
-./ws clean [--all]          # stop the app + wipe objects (force a fresh build)
-./ws dmg [--no-notarize]    # distributable .dmg -> .build/dist
-./ws test [SUITE|all|rust|ui|vim|focus|install]
-./ws doctor [--fix]         # full-stack health check (jira/jira-doctor.sh)
-./ws check [--json]         # preflight this Mac (bin/preflight.sh)
-./ws permissions grant|fix  # TCC permissions
-./ws links [check|fix]      # ~/.config symlinks
-./ws home app|repo|stack|status
-./ws fake confluence|jira [start|stop|status]
+make                        # build + sign (stable cert) + ensure TCC perms + relaunch
+make build                  # build & sign only (no relaunch)
+make install                # build self-contained app, sign, install to /Applications, launch
+make clean                  # stop the app + wipe build objects and app bundle
+make dmg                    # distributable .dmg -> .build/dist
+make test                   # all unit tests (or: make test SUITE=screenshot)
+make doctor                 # full-stack health check (jira/jira-doctor.sh)
+make check                  # preflight this Mac (bin/preflight.sh)
+make perms                  # fix/reset signing identity & TCC permissions
+make links                  # ~/.config symlinks
+make home                   # ~/.config/kitchen-sink home status
+make help                   # list all targets
 ```
 
-**Build — `bin/build-app.sh`** (`./ws build` wraps it, ensures the signing
-identity, then relaunches via `bin/kitchen_sink.sh window`):
+**Build — `Makefile` + `bin/build-app.sh`** (`make` ensures a stable signing
+identity — Developer ID Application if present, else auto-creates/trusts the
+local `kitchen-sink codesign` cert — strips xattrs, signs with
+`entitlements.plist`, ensures TCC grants, then relaunches via
+`bin/kitchen_sink.sh window`):
 `cargo build --release -p ws-rs -p ws-helpers` in `rust/` with
 `CARGO_TARGET_DIR=.build/rust-target`; output is the repo-root
 `kitchen-sink.app` (the path the login item, `kitchen_sink.sh` and the TCC grants
-use). `--dist` →
+use). `make install` builds `--dist` →
 `.build/dist/kitchen-sink.app` with resources per `install.conf` `RESOURCE_*`,
 a rewritten `commands.default.toml` and the AX helpers in
-`Resources/helpers-bin` (`HELPER_BINS`). Signed with the self-signed `SIGN_ID`
-("kitchen-sink codesign") for stable TCC grants. **A non-dist build `pkill`s
+`Resources/helpers-bin` (`HELPER_BINS`), verifies the signature, and installs it
+to `/Applications/kitchen-sink.app`. **A non-dist build `pkill`s
 the running daemon before swapping the binary.** `--stale` exits 0 when a
-rebuild is needed (`kitchen_sink.sh` uses it for build-if-stale). `ws clean`
+rebuild is needed (`kitchen_sink.sh` uses it for build-if-stale). `make clean`
 stops the daemon and removes `.build/rust-target` (the one cargo tree: builds
-and `./ws test` share it; there is no `rust/target`); `--all` also wipes `.build/dist` and the repo-root app bundle (a wiped
-bundle is recreated by `mkdir -p` + a full build). Toolchain:
+and `make test` share it; there is no `rust/target`), `.build/dist`, and the
+repo-root app bundle. Toolchain:
 cargo (brew `rust` or rustup) + Xcode CLT.
 Don't export `MACOSX_DEPLOYMENT_TARGET=26.7` (corrupt proc-macro dylibs).
 
-**Tests.** `./ws test SUITE` → `bin/run-tests.sh SUITE`. `all` (the default)
+**Tests.** `make test` (or `make test SUITE=screenshot`) → `bin/run-tests.sh SUITE`. `all` (the default)
 runs the Python suites with no case of their own (`test_jira_poll.py`,
 `test_confluence.py`, `test_notifications.py`) plus
 the whole cargo workspace; module cases map to `cargo test -p ws-rs -p ks-core <module>`
@@ -105,20 +107,20 @@ the whole cargo workspace; module cases map to `cargo test -p ws-rs -p ks-core <
 the rest are Python (`config`, `fileops`, `jsonmgr`, `helper` (Python ≥ 3.11,
 `WS_PYTHON`), `settings`, `jira-*`, `confluence-*`,
 …). Direct: `cd rust && CARGO_TARGET_DIR=../.build/rust-target cargo test` (one cargo tree; a bare
-`cargo test` makes a second 12 GB `rust/target`, which `ws build` deletes) (~680 tests) or
+`cargo test` makes a second 12 GB `rust/target`, which `make build` deletes) (~717 tests) or
 `python3 Tests/test_x.py`.
 
 UI test suites (`ui`, `vim`, `focus`) were **deleted by owner decision** — they
 were slow and ineffective; do not resurrect them or replace them with more
 bash+sleep automation. Verify UI work with artifacts + screenshots and the
 socket probes below (an unlocked screen is required — AX sees no windows while
-the session is locked). `./ws test install` (`Tests/test_install.sh`: needs
+the session is locked). `make test SUITE=install` (`Tests/test_install.sh`: needs
 `.build/dist/kitchen-sink.app`, throwaway `$HOME`) remains.
 
 Fast UI verification (the `ui-check` skill, `.claude/skills/ui-check/SKILL.md`):
 
 ```bash
-./ws build                                   # build + relaunch
+make                                         # build + sign + relaunch
 S="$TMPDIR/ws-notes.sock"
 echo state         | nc -U -w3 "$S" | jq '{view, visible, views: .views.files}'
 echo do:open:files | nc -U -w3 "$S" | jq '.views.files | {shown, frame}'
@@ -130,7 +132,7 @@ field is missing, add it to `state_with_registry` / a view's `test_state`.
 
 Build/test gotchas:
 
-- **TCC / Screen Recording cannot be scripted.** `ws permissions fix` resets
+- **TCC / Screen Recording cannot be scripted.** `make perms` resets
   ScreenCapture for the bundle id, rebuilds, relaunches, and opens System
   Settings — a human must click Allow once. A daemon started straight from a
   shell gets the *shell's* TCC identity; launch through LaunchServices
@@ -185,7 +187,7 @@ An agent can drive and verify the app over the socket — no computer control:
 - **`bin/ks-mcp`** (+ `bin/ks-mcp.py`): legacy stdio MCP bridge, registered in `opencode.json`
   (`kitchen-sink` live = `KS_MCP_READ_ONLY=1`; `kitchen-sink-sandbox` disabled). Tools: `ks_state`,
   `ks_do` (hidden in read-only), `ks_raw` (`screenshot` | `screenshot-permission` |
-  `pane-shot` | `window-shot`); `--list-tools` debugs; tests in `Tests/test_ks_mcp.py` (`./ws test mcp`).
+  `pane-shot` | `window-shot`); `--list-tools` debugs; tests in `Tests/test_ks_mcp.py` (`make test SUITE=mcp`).
 - Limits: headless proves model/state, **not rendering** — verify visuals with `screenshot -r` /
   `pane-shot` / `window-shot` (the daemon's own shared window straight to a PNG, no overlay);
   `do:key:` is record-only, but **`do:input:key:|text:|click:|activate`** (GUI only,
@@ -431,7 +433,7 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   CLI entries: `quick-toggle` / `quick-screenshot` (one socket write), else a
   cold `open -n -g kitchen-sink.app --args quick show|screenshot`
   (LaunchServices, for TCC). The script's main-app cold starts (`kill_main`)
-  spare the agent; `./ws build` / `bin/lib.sh` stops (`pkill -f
+  spare the agent; `make` / `bin/lib.sh` stops (`pkill -f
   …/Contents/MacOS`) kill it too and launchd brings it back.
 - **Login / KeepAlive**: `bin/quick-agent.sh install|uninstall|status` writes the LaunchAgent
   `~/Library/LaunchAgents/dev.danielbaker.kitchen-sink.quick.plist` from
@@ -573,8 +575,7 @@ with `bin/make-menubar-icon.py`, which also makes `app_icon.png`; shipped via `R
 - **Add a raw verb with a late reply:** add it to `socket::RAW_VERBS`, handle
   it in `raw_deferred` and answer through the `Reply`.
 - **Verify UI changes fast:** the `ui-check` workflow above.
-- **Repair the stack:** `./ws doctor [--fix]`, `./ws check`, `./ws permissions
-  fix`, `./ws links fix`, `./ws home status`. Logs: every log lives in
+- **Repair the stack:** `make doctor`, `make check`, `make perms`, `make links`, `make home`. Logs: every log lives in
   `logs/YYYY_MM_DD/*.log` (date-based rolling, `pylib/log_hub.py`;
   `bin/ws-logs` lists them) — the app's own log is `logs/YYYY_MM_DD/daemon.log`
   (Rust `app/logging.rs` `ws_log`, the restored Swift `wsLog`: stderr + file),
@@ -595,9 +596,9 @@ with `bin/make-menubar-icon.py`, which also makes `app_icon.png`; shipped via `R
 - **Config writes can silently no-op** if the Python `config.setting` call
   times out under helper load. In repo mode you are editing this checkout's
   `commands.toml` — UI tests snapshot/restore it; don't leave it dirty.
-- **Sign/TCC.** Ad-hoc signing loses TCC grants; `ws permissions` expects the
-  self-signed cert.
-- **`./ws build` kills and relaunches the app**; UI tests take it over, steal
+- **Sign/TCC.** Ad-hoc signing loses TCC grants; `make` / `make perms` ensures a
+  stable signing identity (Developer ID or local self-signed cert).
+- **`make` kills and relaunches the app**; UI tests take it over, steal
   focus, and mutate `commands.toml` (restored). Run once, not concurrently.
 - **Symbols over line numbers** — line numbers drift constantly.
 

@@ -2,7 +2,7 @@
 """Deterministic verb-table test for the kitchen-sink daemon's socket `do:` verbs.
 
     python3 -B Tests/test_mcp_verbs.py
-    ./ws test mcp-verbs
+    make test SUITE=mcp-verbs
 
 Walks Tests/mcp_verbs.json against ONE headless sandbox (no AppKit, no window),
 reusing the daemon's real socket contract. No LLM judgement: the table is pure

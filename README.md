@@ -34,7 +34,7 @@ Window borders (borders — Homebrew) are one optional button in that window; th
 `~/.config/kitchen-sink` (`commands.toml`, `rules/`, `config/`);
 updating = dragging the new app over the old one.
 
-Build the image: `./ws dmg` (→ `.build/dist/`). With `DEVELOPER_ID` +
+Build the image: `make dmg` (→ `.build/dist/`). With `DEVELOPER_ID` +
 `NOTARY_PROFILE` set in `install.conf` it is signed and notarized; without
 them it is self-signed and other Macs need System Settings ▸ Privacy &
 Security ▸ Open Anyway. Uninstall:
@@ -86,20 +86,20 @@ Repo: `https://github.com/DanielBaker1994/dotfileApp.git`
 
 ## Development
 
-`./ws` is the one entry point — run it with no arguments for an interactive
-menu, or pass a command. `./ws help` lists everything.
+Use `make` from the repo root (`make help` lists every target):
 
 ```bash
-./ws                     # interactive menu
-./ws build               # compile kitchen-sink.app + TCC re-grant + relaunch
-./ws build --build-only  # compile + grant, do NOT launch
-./ws test config         # unit tests (any suite: recent, paths, …)
-./ws test ui             # the UI suite
-./ws doctor              # health check of the whole stack
-./ws dmg                 # the distributable disk image
+make                        # build, sign with a stable cert, ensure TCC perms, relaunch
+make build                  # build & sign only (no relaunch)
+make install                # build self-contained app, sign, install to /Applications, launch
+make test                   # run all unit tests (or: make test SUITE=screenshot)
+make clean                  # stop app + wipe build objects
+make perms                  # fix/reset signing identity & macOS TCC permissions
+make doctor                 # health check of the whole stack
+make dmg                    # build the distributable disk image
 ```
 
-`bin/fake-confluence.sh` is a thin shim around `ws fake confluence`.
+`bin/fake-confluence.sh` starts/stops the fake Confluence fixture.
 
 - `rust/ws-rs` — the app (`kitchen-sink` binary): `app/` host, socket, CLI
   client, config, Python helper client; `ui/` popup framework + shared

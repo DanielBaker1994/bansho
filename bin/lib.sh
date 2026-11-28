@@ -62,6 +62,13 @@ ws_cmd_build() {
 
 ws_ensure_signing_identity() {
     local KC="$HOME/Library/Keychains/login.keychain-db"
+    # Prefer a Developer ID Application cert if already present on this Mac.
+    local DEV_ID
+    DEV_ID="$(security find-identity -v -p codesigning 2>/dev/null \
+        | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')"
+    if [ -n "$DEV_ID" ]; then
+        SIGN_ID="$DEV_ID"
+    fi
     _ws_valid() { security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$SIGN_ID\""; }
     _ws_can_sign() {
         local ff r
@@ -85,7 +92,7 @@ ws_ensure_signing_identity() {
 
     if ! _ws_can_sign; then
         if ! [ -t 0 ]; then
-            ws_die "codesign can't access '$SIGN_ID' — run 'ws build' in a terminal to unlock the keychain"
+            ws_die "codesign can't access '$SIGN_ID' — run 'make' in a terminal to unlock the keychain"
         fi
         local PW rc
         read -rs -p "  Login password (to unlock keychain for codesign): " PW; echo
@@ -186,7 +193,7 @@ ws_permissions_fix() {
     tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1
 
     echo "\342\226\270 rebuilding"
-    "$WS_ROOT/ws" build --force --build-only || ws_die "build failed"
+    "$WS_ROOT/bin/build-app.sh" --force || ws_die "build failed"
     codesign -dvv "$APP" 2>&1 | grep -qF "Authority=$SIGN_ID" && ! codesign -d -r- "$APP" 2>&1 | grep -q cdhash \
         || ws_die "app is ad-hoc signed — grants would reset on every rebuild"
     echo "  \342\234\224 signed with '$SIGN_ID'"
@@ -408,7 +415,7 @@ ws_cmd_doctor()    { exec "$WS_ROOT/jira/jira-doctor.sh" "$@"; }
 ws_cmd_test() {
     case "${1:-all}" in
         ui|vim|focus)
-            ws_die "UI test suites were deleted (owner decision: slow and ineffective) — verify with ./ws build + socket probes and screenshots"
+            ws_die "UI test suites were deleted (owner decision: slow and ineffective) — verify with make + socket probes and screenshots"
             ;;
         install) exec "$WS_ROOT/Tests/test_install.sh" "${@:2}" ;;
         *)       exec "$WS_ROOT/bin/run-tests.sh" "$@" ;;
@@ -470,10 +477,5 @@ ws_cmd_clean() {
     [ "$wiped" = 1 ] || echo "  nothing to wipe"
 
     echo
-    if [ "$all" = 1 ]; then
-        echo "clean --all done. next: ./ws build  — full cargo rebuild."
-    else
-        echo "clean done. next: ./ws build  — full cargo rebuild."
-        echo "  (--all also wipes $APP_NAME.app and .build/dist)"
-    fi
+    echo "clean done. next: make  — full cargo rebuild."
 }

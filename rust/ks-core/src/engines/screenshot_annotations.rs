@@ -161,6 +161,7 @@ pub enum ShotTool {
     Accept,
     Exit,
     Pin,
+    Record,
     Recent,
     CopyText,
     SizeUp,
@@ -168,7 +169,7 @@ pub enum ShotTool {
 }
 
 impl ShotTool {
-    pub const ALL: [ShotTool; 24] = [
+    pub const ALL: [ShotTool; 25] = [
         ShotTool::Pencil,
         ShotTool::Line,
         ShotTool::Arrow,
@@ -189,17 +190,16 @@ impl ShotTool {
         ShotTool::Accept,
         ShotTool::Exit,
         ShotTool::Pin,
+        ShotTool::Record,
         ShotTool::Recent,
         ShotTool::CopyText,
         ShotTool::SizeUp,
         ShotTool::SizeDown,
     ];
 
-    /// Tools first (the ring fills the bottom edge left → right: most-used
-    /// T, R, A, Highlighter, Numbers ...), then
-    /// the actions, which wrap onto the top edge right → left: listed backwards
-    /// so the top row reads Copy, Copy Text, Save, Undo, Redo, Move, Recent, Exit.
-    pub const DEFAULT_BUTTONS: &'static str = "text, selection, arrow, marker, counter, pencil, line, rectangle, circle, pixelate, invert, exit, recent, move, redo, undo, save, copy-text, copy";
+    /// Drawing tools fill the bottom edge; actions sit strictly on the top edge
+    /// above the selection (separated by `ButtonRing::layout_split`).
+    pub const DEFAULT_BUTTONS: &'static str = "text, selection, arrow, marker, counter, pencil, line, rectangle, circle, pixelate, invert, copy, copy-text, save, pin, record, recent";
 
     pub fn raw_value(&self) -> &'static str {
         match self {
@@ -223,6 +223,7 @@ impl ShotTool {
             ShotTool::Accept => "accept",
             ShotTool::Exit => "exit",
             ShotTool::Pin => "pin",
+            ShotTool::Record => "record",
             ShotTool::Recent => "recent",
             ShotTool::CopyText => "copy-text",
             ShotTool::SizeUp => "size-increase",
@@ -281,6 +282,7 @@ impl ShotTool {
             ShotTool::Circle => Some('c'),
             ShotTool::Marker => Some('h'),
             ShotTool::Text => Some('t'),
+            ShotTool::Counter => Some('1'),
             ShotTool::Pixelate => Some('b'),
             ShotTool::Invert => Some('i'),
             _ => None,
@@ -317,6 +319,7 @@ impl ShotTool {
             ShotTool::Accept => "checkmark",
             ShotTool::Exit => "xmark",
             ShotTool::Pin => "pin.fill",
+            ShotTool::Record => "record.circle",
             ShotTool::Recent => "clock",
             ShotTool::CopyText => "text.viewfinder",
             ShotTool::SizeUp => "plus",
@@ -353,7 +356,7 @@ impl ShotTool {
             ShotTool::Circle => "Set the Circle as the paint tool (C)",
             ShotTool::Marker => "Highlighter — drag freehand, Shift for straight line (H)",
             ShotTool::Text => "Add text to your capture (T)",
-            ShotTool::Counter => "Numbered markers 1, 2, 3",
+            ShotTool::Counter => "Numbered markers 1, 2, 3 (1)",
             ShotTool::Pixelate => "Set Pixelate as the paint tool (B)",
             ShotTool::Invert => "Set Inverter as the paint tool (I)",
             ShotTool::Size => "Selection size",
@@ -365,6 +368,7 @@ impl ShotTool {
             ShotTool::Accept => "Accept the capture (Return)",
             ShotTool::Exit => "Leave the capture screen (Esc)",
             ShotTool::Pin => "Pin image on the desktop (\u{2318}P)",
+            ShotTool::Record => "Record selection as video (V)",
             ShotTool::Recent => "Recent screenshots (\u{2318}R)",
             ShotTool::CopyText => "Copy the text in the selection (\u{21e7}\u{2318}C)",
             ShotTool::SizeUp => "Increase tool size",
@@ -1046,6 +1050,69 @@ impl ButtonRing {
             y += if up_to_down { ext } else { -ext };
         }
         out
+    }
+
+    /// Separated two-edge layout: **actions** (`!t.is_drawing()`) are pinned
+    /// strictly above the selection; **drawing tools** (`t.is_drawing()`) are
+    /// pinned strictly below the selection. Neither group ever bleeds into the
+    /// other regardless of selection width.
+    pub fn layout_split(selection: Rect, screen: Rect, buttons: &[ShotTool], button: f64) -> RingLayout {
+        if buttons.is_empty() {
+            return RingLayout { frames: Vec::new(), inside: false };
+        }
+        let base = button;
+        let sep = (base / 4.0).floor().max(4.0);
+        let ext = base + sep;
+        let sel = selection.intersection(&screen).unwrap_or(selection);
+        let mut frames = vec![Rect::ZERO; buttons.len()];
+        let mut draw_idx = Vec::new();
+        let mut act_idx = Vec::new();
+        for (i, t) in buttons.iter().enumerate() {
+            if t.is_drawing() {
+                draw_idx.push(i);
+            } else {
+                act_idx.push(i);
+            }
+        }
+        let max_per_row = ((screen.w - 2.0 * sep + sep) / ext).floor().max(1.0) as usize;
+        let mut inside = false;
+        let place_group = |indices: &[usize], top_edge: bool, frames: &mut [Rect], inside: &mut bool| {
+            if indices.is_empty() {
+                return;
+            }
+            let per_row = max_per_row.min(indices.len()).max(1);
+            let rows = (indices.len() + per_row - 1) / per_row;
+            let total_h = rows as f64 * base + (rows.saturating_sub(1)) as f64 * sep;
+            let y0 = if top_edge {
+                let above = sel.min_y() - sep - total_h;
+                if above >= screen.min_y() + 4.0 {
+                    above
+                } else {
+                    *inside = true;
+                    (sel.min_y() + sep).min(screen.max_y() - total_h - 4.0).max(screen.min_y() + 4.0)
+                }
+            } else {
+                let below = sel.max_y() + sep;
+                if below + total_h <= screen.max_y() - 4.0 {
+                    below
+                } else {
+                    *inside = true;
+                    (sel.max_y() - sep - total_h).max(screen.min_y() + 4.0)
+                }
+            };
+            for (r, chunk) in indices.chunks(per_row).enumerate() {
+                let row_w = chunk.len() as f64 * base + (chunk.len().saturating_sub(1)) as f64 * sep;
+                let x0 = (sel.mid_x() - row_w / 2.0)
+                    .clamp(screen.min_x() + sep, (screen.max_x() - sep - row_w).max(screen.min_x() + sep));
+                let y = y0 + r as f64 * ext;
+                for (c, &idx) in chunk.iter().enumerate() {
+                    frames[idx] = Rect::new((x0 + c as f64 * ext).round(), y.round(), base, base);
+                }
+            }
+        };
+        place_group(&act_idx, true, &mut frames, &mut inside);
+        place_group(&draw_idx, false, &mut frames, &mut inside);
+        RingLayout { frames, inside }
     }
 
     pub fn layout(selection: Rect, screen: Rect, count: usize, button: f64) -> RingLayout {
@@ -1976,7 +2043,7 @@ mod tests {
     #[test]
     fn ring_defaults_and_tools() {
         let r = ShotTool::ring("", true);
-        assert_eq!(r.len(), 20, "default ring = 19 buttons + the size badge");
+        assert_eq!(r.len(), 18, "default ring = 17 buttons (11 draw + 6 actions) + the size badge");
         assert_eq!(r.iter().position(|t| *t == Size), Some(11), "badge after last drawing tool");
         let expected = vec![
             Text,
@@ -1992,10 +2059,27 @@ mod tests {
             Invert,
         ];
         assert_eq!(&r[..11], &expected[..]);
-        assert!(!r.contains(&Pin), "pin removed from default ring");
+        assert!(r.contains(&Pin), "pin included in top action bar");
+        assert!(r.contains(&Record), "record included in top action bar");
+        assert_eq!(ShotTool::for_letter('1'), Some(Counter));
         assert!(!ShotTool::ring("", false).contains(&Size));
         assert!(!r.contains(&Accept));
         assert!(!r.contains(&SizeUp));
+        // layout_split places every action strictly above every drawing tool.
+        let buttons = ShotTool::ring("", false);
+        let split = ButtonRing::layout_split(
+            Rect::new(300.0, 300.0, 500.0, 240.0),
+            Rect::new(0.0, 0.0, 1440.0, 900.0),
+            &buttons,
+            34.0,
+        );
+        for (i, t) in buttons.iter().enumerate() {
+            if t.is_drawing() {
+                assert!(split.frames[i].min_y() > 540.0, "drawing tool {:?} below selection", t);
+            } else {
+                assert!(split.frames[i].max_y() < 300.0, "action {:?} above selection", t);
+            }
+        }
         assert_eq!(
             ShotTool::ring("copy, nonsense, copy, exit", false),
             vec![Copy, Exit],

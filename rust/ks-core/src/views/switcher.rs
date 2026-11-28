@@ -787,9 +787,14 @@ pub enum PaletteKey {
 pub fn palette_key(code: u16, ctrl: bool, shift: bool, cmd: bool, opt: bool, query_empty: bool) -> PaletteKey {
     use crate::ui::popup::{KEY_DOWN, KEY_ESC, KEY_RETURN, KEY_TAB, KEY_UP};
     let cmd_only = cmd && !ctrl && !opt && !shift;
+    let plain = !cmd && !ctrl && !opt && !shift;
     if code == KEY_ESC {
         if query_empty { PaletteKey::Close } else { PaletteKey::ClearQuery }
-    } else if code == KEY_RETURN || code == 76 || (cmd_only && palette_digit(code).is_some()) {
+    } else if code == KEY_RETURN
+        || code == 76
+        || (plain && query_empty && palette_digit(code).is_some())
+        || (cmd_only && palette_digit(code).is_some())
+    {
         PaletteKey::Accept
     } else if cmd_only && matches!(code, KEY_DOWN | KEY_UP) {
         PaletteKey::Navigate
@@ -902,6 +907,17 @@ impl PaletteModel {
         }
         if cmd || opt {
             return None;
+        }
+        // Bare 1…9 runs the Nth row directly when the search query is empty.
+        if !ctrl && !shift && self.query.trim().is_empty() {
+            if let Some(i) = palette_digit(code) {
+                let n = self.rows().len();
+                if i < n {
+                    self.selection = i;
+                    return self.accept();
+                }
+                return None;
+            }
         }
         match (code, ctrl) {
             (125, false) | (45, true) => {
@@ -1103,8 +1119,8 @@ mod macos {
         let cmd_font = style::system_font(13.0, Weight::Semibold);
         let mut widest: f64 = 0.0;
         for (_, label) in &model.commands {
-            // 8 outer + 14 inset ... 8 right inset + 8 outer.
-            widest = widest.max(style::text_size(label, &cmd_font).0.ceil() + 8.0 + 14.0 + 8.0 + 14.0);
+            // 8 outer + 14 inset + label + 38 shortcut hint + 14 inset + 8 outer.
+            widest = widest.max(style::text_size(label, &cmd_font).0.ceil() + 8.0 + 14.0 + 38.0 + 14.0 + 8.0);
         }
         widest.clamp(PALETTE_MIN_WIDTH, PALETTE_MAX_WIDTH)
     }
@@ -1209,12 +1225,18 @@ mod macos {
         /// Push the model's rows / selection into the drawn list and size the
         /// panel to them (top edge kept).
         pub fn rebuild(&self) {
-            let (n, sel) = {
+            let (n, sel, empty_query) = {
                 let model = self.ivars().model.borrow();
-                (model.rows().len(), model.selection)
+                (model.rows().len(), model.selection, model.query.trim().is_empty())
             };
-            self.ivars().rows_view.set_count(n, sel);
-            let h = crate::ui::list_panel::panel_height(n, ROW_HEIGHT, PALETTE_MAX_ROWS);
+            // Show one disabled "No results" row when a live filter matches nothing.
+            let (draw_n, draw_sel) = if n == 0 && !empty_query {
+                (1, usize::MAX)
+            } else {
+                (n, sel)
+            };
+            self.ivars().rows_view.set_count(draw_n, draw_sel);
+            let h = crate::ui::list_panel::panel_height(draw_n, ROW_HEIGHT, PALETTE_MAX_ROWS);
             let w = palette_width(&self.ivars().model.borrow());
             let panel = &self.ivars().panel;
             let f = panel.frame();
@@ -1243,25 +1265,51 @@ mod macos {
             }
         }
 
-        /// One row, full width: the command's label.
+        /// One row, full width: the command's label + Cmd+1..9 hint on the right
+        /// (or a disabled "No results" row when a query matches nothing).
         pub fn draw_row(&self, rect: crate::ui::chrome::Rect, i: usize, selected: bool, hover: bool) {
             use crate::ui::chrome::Rect;
             use crate::ui::style::{self, Weight};
             let c = crate::ui::theme::PopupThemeDefaults::colors();
             let model = self.ivars().model.borrow();
             let rows = model.rows();
-            let Some(r) = rows.get(i) else { return };
             let cell = Rect::new(8.0, rect.mid_y() - 13.0, rect.width - 16.0, 26.0);
+            if rows.is_empty() {
+                if i == 0 {
+                    let f = style::system_font(12.5, Weight::Regular);
+                    style::draw_text_left(
+                        "No results",
+                        Rect::new(cell.x + 14.0, cell.y, cell.width - 28.0, cell.height),
+                        &f,
+                        c.dim.with_alpha(0.75),
+                    );
+                }
+                return;
+            }
+            let Some(r) = rows.get(i) else { return };
             style::row_pill(cell, 6.0, selected, selected, hover, &c, style::RowAccent::Rounded(5.0));
             match r {
                 PaletteRow::Command(_, label) => {
+                    let hint_w = if i < 9 { 34.0 } else { 0.0 };
                     let f = style::system_font(13.0, if selected { Weight::Semibold } else { Weight::Regular });
                     style::draw_text_left(
                         label,
-                        Rect::new(cell.x + 14.0, cell.y, cell.width - 22.0, cell.height),
+                        Rect::new(cell.x + 14.0, cell.y, (cell.width - 26.0 - hint_w).max(0.0), cell.height),
                         &f,
                         if selected { c.text } else { c.text.with_alpha(0.88) },
                     );
+                    if i < 9 {
+                        let hint = format!("{}", i + 1);
+                        let hf = style::mono_font(11.0, Weight::Regular);
+                        let (tw, _) = style::text_size(&hint, &hf);
+                        let hx = cell.max_x() - 12.0 - tw.ceil();
+                        style::draw_text_left(
+                            &hint,
+                            Rect::new(hx, cell.y, tw.ceil() + 2.0, cell.height),
+                            &hf,
+                            if selected { c.dim } else { c.dim.with_alpha(0.65) },
+                        );
+                    }
                 }
             }
         }

@@ -94,6 +94,10 @@ return = "file"
 clipboard = true
 ignore-file = "config/paths.ignore"
 aliases = "recent"
+popup-width-fraction = 0.78
+popup-height-fraction = 0.40
+popup-anchor = "top-right"
+popup-inset = 16
 
 [text-table]
 enabled = true
@@ -151,9 +155,8 @@ contrast-opacity = 188
 draw-color = "#288000"
 highlighter-color = "#ffe600"
 user-colors = "picker, #800000, #ff0000, #ffff00, #00ff00, #008000, #00ffff, #0000ff, #ff00ff, #800080"
-# Tools fill the bottom edge left to right (most-used on the left: T, R, A, 1;
-# highlighter separate on the right); actions wrap onto the top edge right to left.
-buttons = "text, selection, arrow, marker, counter, pencil, line, rectangle, circle, pixelate, invert, exit, recent, move, redo, undo, save, copy-text, copy"
+# Actions sit strictly above the selection; drawing tools sit strictly below it.
+buttons = "text, selection, arrow, marker, counter, pencil, line, rectangle, circle, pixelate, invert, copy, copy-text, save, pin, record, recent"
 button-size = 0
 show-help = true
 help-opacity = 0.14
@@ -456,9 +459,9 @@ kitchen-sink = "*:app"
 "all: Opt+← → / Cmd+← → / Opt+Delete / Ctrl+A E K" = "any text field: the standard Mac editing keys (word, line, delete word, line start / end / kill)"
 "palette: ↑ ↓ / Ctrl+N / Ctrl+P / Tab" = "move through the list"
 "palette: Return" = "run the command / go to the workspace"
-"palette: Cmd+1…9" = "run the Nth row (Raycast style)"
+"palette: 1…9" = "run the Nth row directly when the search query is empty (Cmd+1…9 works while typing)"
 "palette: Cmd+↑ / Cmd+↓" = "first / last row"
-"palette: Esc" = "clear the filter, else close; Esc in a tool it opened returns to the palette"
+"palette: Esc" = "clear the filter, else close (Esc in any tool dismisses straight back to your previous app)"
 "files: ↑ ↓ / Ctrl+N / Ctrl+P" = "move through the list"
 "files: Return / Cmd+O / Cmd+Down" = "open (folders: go in)"
 "files: ← / →" = "parent folder / open"
@@ -536,11 +539,19 @@ kitchen-sink = "*:app"
 "paths: Cmd+Shift+R" = "reveal in Finder"
 "paths: Cmd+Delete" = "forget the row"
 "paths: Esc / Cmd+W" = "close"
-"text-table: Cmd+Return" = "copy the table for Outlook (pastes as a real table)"
-"text-table: Cmd+Shift+Return" = "save the Markdown table as a .md file and copy it"
+"text-table: Cmd+Return" = "copy the table for Outlook (pastes as a real table) and close"
+"text-table: Cmd+S / Cmd+Shift+Return" = "save the Markdown table as a .md file and copy it"
+"text-table: Cmd+Shift+C" = "copy the Markdown table text"
 "text-table: Esc" = "close and go back to the app you came from"
+"prettyprint: Cmd+Return" = "copy formatted contents and close"
+"prettyprint: Cmd+S" = "save formatted output to a file and copy its path"
+"prettyprint: Cmd+Shift+C" = "copy formatted contents"
+"prettyprint: Esc" = "close and go back to the app you came from"
+"filefast: Return / Cmd+Return / Cmd+S" = "save the pasted text to a dated file and copy its path"
+"filefast: Tab" = "switch between the file name and paste box"
+"filefast: Esc" = "close and go back to the app you came from"
 "screenshot: Mouse drag" = "select an area (Shift = square); drag inside = move it"
-"screenshot: P D A M S R C T B I" = "pencil, line, arrow, marker, rectangle, filled rectangle, circle, text, pixelate, invert (again = off)"
+"screenshot: P D A H/M R F C T 1 B I" = "pencil, line, arrow, highlighter, rectangle, filled rectangle, circle, text, counter, pixelate, invert (again = off)"
 "screenshot: G" = "grab a color from the screen (Esc cancels)"
 "screenshot: Space" = "side panel (size, color, grid, text style, layers)"
 "screenshot: ← ↑ → ↓" = "move the selection 1 pt (Shift = resize, Cmd+Shift = from the center)"
@@ -555,6 +566,7 @@ kitchen-sink = "*:app"
 "screenshot: Cmd+S" = "save as… (edit the path, Return saves and closes)"
 "screenshot: Tab / Shift+Tab / O" = "cycle the header pill (Copy Text → Screenshot → Recent); O toggles Copy Text mode (drag over text → OCR + copy)"
 "screenshot: Cmd+Shift+C" = "copy the TEXT in the selection (OCR) and close"
+"screenshot: Shift+drag (Copy Text) / Cmd+Shift+T" = "OCR the selection and open Text to Table directly"
 "screenshot: Cmd+Return" = "finish the text being typed"
 "screenshot: Delete" = "delete the selected object"
 "screenshot: Mouse wheel" = "tool / object size (Cmd+wheel: the next counter number)"
