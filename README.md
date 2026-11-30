@@ -46,8 +46,8 @@ Security ▸ Open Anyway. Uninstall:
 **There is ONE command.** From the repo root:
 
 ```
-make install     asks for your password once, builds + signs, stops every bansho
-                 process, replaces /Applications/bansho.app, adds the login item, launches
+make install     builds + signs + zips, then installs that zip with apps-update (~/.dotfiles):
+                 stops bansho, replaces /Applications/bansho.app, login item, launch
 ```
 
 First install only: turn bansho on under System Settings ▸ Privacy & Security ▸
@@ -99,7 +99,7 @@ make dmg                    # build the distributable disk image
   `engines/` pure logic; `panes/` pane focus + vim keys
 - `rust/ws-helpers` — the notify AX helper (`dock_badges`)
 - `bin/build-app.sh` — `cargo build` → the signed `.build/dist/bansho.app`
-- `bin/install.sh` — install / uninstall / stop / perms (what the Makefile calls)
+- `bin/install.sh` — uninstall / stop / perms (`make install` uses `~/.dotfiles/apps/apps-update.sh`)
 - `commands.toml` — every user-facing string + window definition (the app is
   config-driven; new windows need no code)
 - `bin/bansho.sh` — hotkey launcher (pings the daemon, launches via

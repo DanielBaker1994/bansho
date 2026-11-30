@@ -1,8 +1,7 @@
 # bansho — after a pull, `make install` is all you need.
 #
 #   make             build + sign .build/dist/bansho.app (touches nothing installed)
-#   make install     password once → build → stop every bansho process → replace
-#                    /Applications/bansho.app → login item → launch
+#   make install     build + zip, then install it the way every Mac does: apps-update (~/.dotfiles)
 #   make uninstall   stop, remove the app, login items, privacy grants and caches
 #   make clean       wipe build output and workspace junk (the installed app keeps running)
 #   make test        unit tests (make test SUITE=screenshot for one suite)
@@ -13,15 +12,21 @@
 
 SUITE ?= all
 
-.PHONY: all build install uninstall clean test perms dmg release doctor help
+.PHONY: all build zip install uninstall clean test perms dmg release doctor help
 
 all: build
 
 build:
 	@bin/build-app.sh
 
-install:
-	@bin/install.sh install
+ZIP := .build/dist/bansho.zip
+zip: build
+	@rm -f "$(ZIP)" && ditto -c -k --norsrc --keepParent ".build/dist/bansho.app" "$(ZIP)"
+
+# + repo mode: bansho.app link and .install marker (read by setup.rs, paths.py, tests)
+install: zip
+	@ln -sfn /Applications/bansho.app bansho.app && printf 'mode=repo\n' > .install
+	@$(HOME)/.dotfiles/apps/apps-update.sh "$(ZIP)"
 
 uninstall:
 	@bin/install.sh uninstall
@@ -51,11 +56,10 @@ dmg:
 release:
 	@git diff --quiet HEAD || { echo "release: commit your changes first"; exit 1; }
 	@git push -q origin HEAD
-	@bin/build-app.sh
-	@rm -f ".build/dist/bansho.zip" && ditto -c -k --norsrc --keepParent ".build/dist/bansho.app" ".build/dist/bansho.zip"
+	@$(MAKE) --no-print-directory zip
 	@tag="r$$(git rev-list --count HEAD)-$$(git rev-parse --short HEAD)"; \
-	  if gh release view "$$tag" >/dev/null 2>&1; then gh release upload "$$tag" ".build/dist/bansho.zip" --clobber; else \
-	  gh release create "$$tag" ".build/dist/bansho.zip" --target "$$(git rev-parse HEAD)" --latest \
+	  if gh release view "$$tag" >/dev/null 2>&1; then gh release upload "$$tag" "$(ZIP)" --clobber; else \
+	  gh release create "$$tag" "$(ZIP)" --target "$$(git rev-parse HEAD)" --latest \
 	    --title "bansho $$(git rev-parse --short HEAD)" \
 	    --notes "Built $$(date '+%Y-%m-%d %H:%M %Z') from $$(git rev-parse HEAD). Install/update: apps-update (~/.dotfiles)."; fi && \
 	  for t in $$(gh release list --limit 100 --json tagName -q '.[].tagName'); do [ "$$t" = "$$tag" ] || gh release delete "$$t" -y --cleanup-tag; done
@@ -65,4 +69,4 @@ doctor:
 	@jira/jira-doctor.sh
 
 help:
-	@sed -n '1,12p' Makefile | sed 's/^# \{0,1\}//'
+	@sed -n '1,11p' Makefile | sed 's/^# \{0,1\}//'

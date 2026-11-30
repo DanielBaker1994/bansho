@@ -6,7 +6,7 @@
 #   build-app.sh --stale   exit 0 when sources are newer than the bundle (no build)
 #
 # Never touches /Applications or running processes: `make install`
-# (bin/install.sh) owns that. This file's existence is also the "repo mode"
+# (~/.dotfiles/apps/apps-update.sh) owns that. This file's existence is also the "repo mode"
 # marker read by pylib/log_hub.py, settings_hub/paths.py and ks-core paths.rs.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
