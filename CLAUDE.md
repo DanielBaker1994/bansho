@@ -63,40 +63,40 @@ in Nov 2026 by owner decision.
 ## Build / run / test
 
 ```bash
-make                        # build + sign (stable cert) + ensure TCC perms + relaunch
-make build                  # build & sign only (no relaunch)
-make install                # build self-contained app, sign, install to /Applications, launch
-make clean                  # stop the app + wipe build objects and app bundle
-make dmg                    # distributable .dmg -> .build/dist
+make                        # build + sign .build/dist/bansho.app (touches nothing installed)
+make install                # THE command after a pull: password once, build, stop every
+                            # bansho process, replace /Applications/bansho.app, login item, launch
+make uninstall              # stop, remove app + login items + privacy grants + caches
+make clean                  # wipe .build (except vm/), stray cargo trees, __pycache__, junk
 make test                   # all unit tests (or: make test SUITE=screenshot)
+make perms                  # open Full Disk Access / Screen Recording, reveal the app
+make dmg                    # distributable .dmg -> .build/dist
 make doctor                 # full-stack health check (jira/jira-doctor.sh)
-make check                  # preflight this Mac (bin/preflight.sh)
-make perms                  # fix/reset signing identity & TCC permissions
-make links                  # ~/.config symlinks
-make home                   # ~/.config/bansho home status
-make help                   # list all targets
 ```
 
-**Build — `Makefile` + `bin/build-app.sh`** (`make` ensures a stable signing
-identity — Developer ID Application if present, else the first valid
-keychain identity, else ad-hoc — strips xattrs, signs with
-`entitlements.plist`, ensures TCC grants, then relaunches via
-`bin/bansho.sh window`):
-`cargo build --release -p ws-rs -p ws-helpers` in `rust/` with
-`CARGO_TARGET_DIR=.build/rust-target`; output is the repo-root
-`bansho.app` (the path the login item, `bansho.sh` and the TCC grants
-use). `make install` builds `--dist` →
-`.build/dist/bansho.app` with resources per `install.conf` `RESOURCE_*`,
-a rewritten `commands.default.toml` and the AX helpers in
-`Resources/helpers-bin` (`HELPER_BINS`), verifies the signature, and installs it
-to `/Applications/bansho.app`. **A non-dist build `pkill`s
-the running daemon before swapping the binary.** `--stale` exits 0 when a
-rebuild is needed (`bansho.sh` uses it for build-if-stale). `make clean`
-stops the daemon and removes `.build/rust-target` (the one cargo tree: builds
-and `make test` share it; there is no `rust/target`), `.build/dist`, and the
-repo-root app bundle. Toolchain:
-cargo (brew `rust` or rustup) + Xcode CLT.
-Don't export `MACOSX_DEPLOYMENT_TARGET=26.7` (corrupt proc-macro dylibs).
+**Two scripts, one bundle.** `bin/build-app.sh` runs `cargo build --release -p ws-rs
+-p ws-helpers` (`CARGO_TARGET_DIR=.build/rust-target`, the one cargo tree) and assembles a
+FRESH `.build/dist/bansho.app` every time (resources per `install.conf` `RESOURCE_*`, a
+rewritten `commands.default.toml`, AX helpers in `Resources/helpers-bin`), strips
+`__pycache__`/`.DS_Store`/`*.cstemp`/xattrs, signs helpers + app with the stable identity
+(Developer ID › first valid keychain cert › ad-hoc — the same rule as murmur, which shares
+the `kitchen-sink codesign` cert; deleting that cert would reset both apps' grants) and
+verifies. It never touches `/Applications` or processes. `--stale` exits 0 when sources
+are newer than the bundle (doctor). `bin/install.sh install|uninstall|stop|perms` does the
+rest: `sudo -v` up front (kept alive), deps (Xcode CLT, cargo, python ≥ 3.11 — nothing
+else), build BEFORE stopping anything, `launchctl bootout` the login items (KeepAlive would
+respawn the agent mid-copy), kill every `bansho`/`kitchen-sink`/`workspace-switcher`
+process and `open -W` wrapper (TERM, then KILL), remove legacy apps/agents/grants, `ditto`
+into `/Applications`, verify, `lsregister` only the installed copy, link the repo-root
+`bansho.app` → `/Applications/bansho.app` (the path `bansho.sh`, settings_hub, doctor and
+tests use; there is no second real bundle), bootstrap the login item, launch. Privacy:
+the TCC.db sqlite pre-grants are gone (they need Full Disk Access for the terminal and
+silently did nothing). Instead the app gets **Full Disk Access** once (covers Desktop /
+Documents / Downloads, no per-folder prompts); grants survive rebuilds because the
+designated requirement is stable. `install.sh` stores it in
+`~/Library/Application Support/bansho-install/designated-req` and only resets grants +
+opens the panes when it changes. Don't export `MACOSX_DEPLOYMENT_TARGET=26.7`
+(corrupt proc-macro dylibs).
 
 **Tests.** `make test` (or `make test SUITE=screenshot`) → `bin/run-tests.sh SUITE`. `all` (the default)
 runs the Python suites with no case of their own (`test_jira_poll.py`,
@@ -107,7 +107,7 @@ the whole cargo workspace; module cases map to `cargo test -p ws-rs -p ks-core <
 the rest are Python (`config`, `fileops`, `jsonmgr`, `helper` (Python ≥ 3.11,
 `WS_PYTHON`), `settings`, `jira-*`, `confluence-*`,
 …). Direct: `cd rust && CARGO_TARGET_DIR=../.build/rust-target cargo test` (one cargo tree; a bare
-`cargo test` makes a second 12 GB `rust/target`, which `make build` deletes) (~717 tests) or
+`cargo test` makes a second 12 GB `rust/target`, which `make clean` deletes) (~717 tests) or
 `python3 Tests/test_x.py`.
 
 UI test suites (`ui`, `vim`, `focus`) were **deleted by owner decision** — they
@@ -212,7 +212,7 @@ macOS only. Linux and Windows support was dropped in Nov 2026 by owner decision
 (`Paths::is_repo_build`: `commands.toml` + `bin/build-app.sh` beside the
 bundle) reads/writes config and assets here; otherwise `$WS_HOME` or
 `~/.config/bansho`, assets from `Contents/Resources`. `.build/`,
-`bansho.app/`, `rust/target/`, `.agents/`, `commands.toml.bak` are
+`/bansho.app` (symlink), `rust/target/`, `.agents/`, `commands.toml.bak` are
 gitignored.
 
 ### Rust workspace (`rust/`)
@@ -299,7 +299,7 @@ Stable anchors: `SwitcherController`, `ControllerInner`, `state_with_registry`,
 ### Other dirs
 
 `bin/` (build/test/install tooling; `lib.sh` for `ws_*` helpers;
-`preflight.sh`, `grant-permissions.sh`, `setup-home.sh`, `symlinks.sh` at
+`install.sh`, `preflight.sh`, `setup-home.sh`; `symlinks.sh` at
 root); `Tests/` (Python tests,
 `test_install.sh`); `config/` (launchd plist, `paths.ignore`; `CONFIG_DIRS` is empty — the
 owner's window-manager setup (aerospace.toml, bordersrc, `monitors.sh`) lives in `~/.dotfiles` and
@@ -433,17 +433,17 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   CLI entries: `quick-toggle` / `quick-screenshot` (one socket write), else a
   cold `open -n -g bansho.app --args quick show|screenshot`
   (LaunchServices, for TCC). The script's main-app cold starts (`kill_main`)
-  spare the agent; `make` / `bin/lib.sh` stops (`pkill -f
-  …/Contents/MacOS`) kill it too and launchd brings it back.
-- **Login / KeepAlive**: `bin/quick-agent.sh install|uninstall|status` writes the LaunchAgent
+  spare the agent; `make install` boots the login item out, kills it, and
+  bootstraps it again after the swap.
+- **Login / KeepAlive**: `make install` (`bin/install.sh`) writes the LaunchAgent
   `~/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist` from
   `config/launchd/…plist`: `open -W -g -n <app> --args quick resident`,
-  `KeepAlive` (INSTALL.sh installs it, UNINSTALL.sh removes it). `-W` makes
+  `KeepAlive` (`make uninstall` removes it). `-W` makes
   launchd see the agent's lifetime; `resident` waits on the lock
   (`DaemonLock::acquire_blocking`) when another agent holds it, then takes
   over, so there is never a 10 s respawn loop.
 - **Restart / stop**: `bansho quick-quit` (launchd, or a waiting
-  `resident`, starts a fresh one), `bin/quick-agent.sh uninstall` to stop for good. Logs go to the usual
+  `resident`, starts a fresh one), `bin/install.sh stop` to stop until the next login / install. Logs go to the usual
   `logs/YYYY_MM_DD/daemon.log` (`quick: …`, `hotkey: toggle recv->shown Nms`).
 - **Picks**: agent-owned commands open locally (`quick::route_command`);
   everything else (views, "Bansho"/`window`,
@@ -548,7 +548,7 @@ Python resolves it in `jira_paths.CONFIG_DIR`; Rust in `config::config_dir()`
 override sets back to the override (`WS_COMMANDS_OVERRIDE` moves the file,
 empty = off). Rust only: Python readers still see the repo commands.toml.
 Both commands.toml paths show in the status item menu and the view menu.
-`check-overrides.sh --offer` (INSTALL.sh step 3b) creates the folder + a
+`check-overrides.sh --offer` (run it by hand) creates the folder + a
 starter override and offers to move/copy files still in the old places; the
 app logs the same report at launch (`config::startup_config_report`) and
 toasts if `~/.config/jira` / `~/.config/confluence` reappear.
@@ -575,7 +575,7 @@ with `bin/make-menubar-icon.py`, which also makes `app_icon.png`; shipped via `R
 - **Add a raw verb with a late reply:** add it to `socket::RAW_VERBS`, handle
   it in `raw_deferred` and answer through the `Reply`.
 - **Verify UI changes fast:** the `ui-check` workflow above.
-- **Repair the stack:** `make doctor`, `make check`, `make perms`, `make links`, `make home`. Logs: every log lives in
+- **Repair the stack:** `make install` (idempotent), `make doctor`, `make perms`. Logs: every log lives in
   `logs/YYYY_MM_DD/*.log` (date-based rolling, `pylib/log_hub.py`;
   `bin/ws-logs` lists them) — the app's own log is `logs/YYYY_MM_DD/daemon.log`
   (Rust `app/logging.rs` `ws_log`, the restored Swift `wsLog`: stderr + file),

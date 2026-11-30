@@ -7,7 +7,7 @@ FIX=0
 WS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$WS_ROOT/install.conf" 2>/dev/null \
     || { printf 'jira-doctor: cannot read %s/install.conf\n' "$WS_ROOT" >&2; exit 1; }
-WS_APP="$WS_ROOT/bansho.app"
+WS_APP="/Applications/$APP_NAME.app"
 WS_BIN="$WS_APP/Contents/MacOS/bansho"
 CONF_JSON="$(python3 "$WS_ROOT/jira/jira_config.py" --path 2>/dev/null)"
 [ -n "$CONF_JSON" ] || CONF_JSON="$HOME/.config/bansho-local/jira/config.json"
@@ -32,26 +32,8 @@ head_() { printf '\n\033[1;36m%s\033[0m\n' "$*"; }
 running() { pgrep -x "$1" >/dev/null 2>&1; }
 
 head_ "== dependencies =="
-for b in curl jq python3 aerospace cargo swiftc brew; do
+for b in curl python3 cargo; do
     if command -v "$b" >/dev/null 2>&1; then ok "$b ($(command -v "$b"))"; else bad "$b missing"; fi
-done
-
-head_ "== borders =="
-if running borders; then
-    ok "borders running (pid $(pgrep -x borders | head -1))"
-else
-    if [ "$FIX" = 1 ] && brew services start borders >/dev/null 2>&1; then
-        ok "borders started (--fix)"
-    else
-        bad "borders NOT running (jira-doctor --fix starts it)"
-    fi
-fi
-for s in borders; do
-    if brew services list 2>/dev/null | grep -q "^${s}[[:space:]]*started"; then
-        ok "brew service $s: started"
-    else
-        warn "brew service $s: not started (brew services start $s)"
-    fi
 done
 
 head_ "== aerospace =="
@@ -80,21 +62,12 @@ fi
 head_ "== bansho daemon =="
 if [ -x "$WS_BIN" ]; then
     if [ -x "$WS_ROOT/bin/build-app.sh" ] && "$WS_ROOT/bin/build-app.sh" --stale; then
-        if [ "$FIX" = 1 ]; then
-            # the one build path (cargo; re-signs + re-grants TCC itself)
-            if "$WS_ROOT/bin/build-app.sh" --force >/dev/null 2>&1; then
-                ok "binary rebuilt (--fix): $WS_BIN"
-            else
-                bad "binary rebuild failed (run $WS_ROOT/bin/build-app.sh --force for the log)"
-            fi
-        else
-            warn "binary older than sources — next hotkey rebuilds it (jira-doctor --fix rebuilds now)"
-        fi
+        warn "sources newer than the last build — run: make install"
     else
         ok "binary fresh: $WS_BIN"
     fi
 else
-    bad "binary missing: $WS_BIN (jira-doctor --fix builds it)"
+    bad "app not installed: $WS_APP (run: make install)"
 fi
 if pgrep -f "bansho.app" >/dev/null 2>&1; then
     ok "daemon running (pid $(pgrep -f 'bansho.app' | head -1))"
@@ -119,7 +92,7 @@ if [ -f "$WS_ROOT/commands.toml" ]; then
 else
     bad "commands.toml missing: $WS_ROOT/commands.toml"
 fi
-for s in bansho.sh grant-permissions.sh aerospace-monitors.sh; do
+for s in bansho.sh install.sh; do
     if [ -x "$WS_ROOT/bin/$s" ]; then ok "bin/$s present"; else bad "bin/$s missing or not executable"; fi
 done
 if grep -q 'bansho.sh' "$TOML" 2>/dev/null; then
@@ -135,11 +108,11 @@ if [ -r "$TCC_DB" ]; then
         if [ "${N:-0}" -ge 1 ]; then
             ok "TCC $svc: granted"
         else
-            bad "TCC $svc: NOT granted — run bin/grant-permissions.sh (or System Settings > Privacy & Security)"
+            bad "TCC $svc: NOT granted — run make perms"
         fi
     done
 else
-    warn "cannot read TCC db ($TCC_DB) — run bin/grant-permissions.sh and check System Settings"
+    warn "cannot read TCC db (terminal lacks Full Disk Access) — make perms opens the panes"
 fi
 DICT="$(defaults read com.apple.speech.recognition.AppleSpeechRecognition.prefs DictationEnabled 2>/dev/null)"
 if [ "$DICT" = "1" ]; then

@@ -142,9 +142,9 @@ cmd_app() {
 cmd_repo() {
     local own
     own="$(owner)"
-    case "$ROOT" in *.app/Contents/Resources) die "'repo' is for a git checkout (run ./INSTALL.sh there)" ;; esac
+    case "$ROOT" in *.app/Contents/Resources) die "'repo' is for a git checkout (run make install there)" ;; esac
     if [ "$own" = app ] && [ "$(cd "$WS_HOME" 2>/dev/null && pwd -P)" != "$ROOT" ]; then
-        die "$WS_HOME belongs to the installed app — run its UNINSTALL.sh (or remove the folder) first"
+        die "$WS_HOME belongs to the installed app — run its bin/install.sh uninstall (or remove the folder) first"
     fi
     printf 'mode=repo\n' > "$ROOT/.install"
     report_overrides
@@ -152,7 +152,7 @@ cmd_repo() {
 }
 
 cmd_stack() {
-    local res svc f rc=0
+    local res f
     case "$ROOT" in *.app/Contents/Resources)
         export WS_LINK_ROOT="$WS_HOME"
         res="$ROOT"
@@ -167,13 +167,6 @@ cmd_stack() {
     esac
     . "$ROOT/symlinks.sh"
     ensure_sym_links || die "linking the configs failed"
-    if [ -n "${WS_NO_SERVICES:-}" ]; then say "result=ok"; return 0; fi
-    if command -v brew >/dev/null 2>&1; then
-        for svc in $BREW_SERVICES; do
-            brew services start "$svc" || { printf 'setup-home: brew services start %s failed\n' "$svc" >&2; rc=1; }
-        done
-    fi
-    [ "$rc" = 0 ] || return "$rc"
     say "result=ok"
 }
 

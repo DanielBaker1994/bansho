@@ -1,5 +1,5 @@
 # built artifacts
-bansho.app/
+/bansho.app
 .build/
 .agents/
 

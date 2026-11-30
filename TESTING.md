@@ -53,7 +53,7 @@ T2 the orchestrator (triage, dedupe, replay, rank; under ~10% of tokens).
 | `window-shot` captures the shared window only | palette, popups and menus are separate windows | `ks-input shot --pid P --out f.png` |
 | No `state` for Cmd+K / Cmd+/ surfaces; Jira / Confluence / AI models are placeholders | only visual oracles | OCR the capture (`ks-ocr --find`) |
 | `ks-input` quirks: some combos drop (Esc, Cmd+=); Cmd once stuck system-wide; `click` sends clickCount 0; `drag` drops mouse-up | false failures | `ks-input key a b c` for fields; osascript for Esc; **always run the modifier release (§4)**; treat click-count results as tooling-suspect |
-| GUI sandbox runs the *installed* bundle | tests the last `make` / `make build`, not the working tree | copy the bundle to `.build/sandbox-app/` and swap in the fresh binary (§4) |
+| GUI sandbox runs the *installed* bundle | tests the last `make install`, not the working tree | copy the bundle to `.build/sandbox-app/` and swap in the fresh binary (§4) |
 | `Tests/mcp_verbs.json` lags `host.rs` | coverage test fails (see BACKLOG "Known failing tests") | the H-VERB lane fills the rows |
 
 ## 3. Flow schema (`Tests/app_flows.json`)
@@ -104,7 +104,7 @@ bin/ks-mcp-sandbox.sh stop             # always, at the end
 
 # GUI against code newer than the installed app (VM only unless the owner says otherwise):
 mkdir -p .build/sandbox-app && rm -rf .build/sandbox-app/bansho.app
-cp -R bansho.app .build/sandbox-app/
+cp -R .build/dist/bansho.app .build/sandbox-app/
 ( cd rust && CARGO_TARGET_DIR=../.build/rust-target cargo build --release -p ws-rs -p ws-helpers )
 cp .build/rust-target/release/bansho .build/sandbox-app/bansho.app/Contents/MacOS/bansho
 codesign --force --sign - --identifier dev.danielbaker.bansho .build/sandbox-app/bansho.app

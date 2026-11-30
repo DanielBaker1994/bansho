@@ -10,6 +10,7 @@ DIR="$ROOT/bin"
 APP="$ROOT/$APP_NAME.app"
 BUNDLED=0
 case "$ROOT" in *.app/Contents/Resources) BUNDLED=1; APP="${ROOT%/Contents/Resources}" ;; esac
+[ -L "$APP" ] && APP="$(readlink "$APP")"
 BIN="${WS_BIN:-$APP/Contents/MacOS/$APP_NAME}"
 # WS_BIN (dev/gate) points at another bundle's executable: follow it so the
 # LaunchServices `open` calls below launch the same app the ping uses.
@@ -31,21 +32,13 @@ LOG(){
   fi
 }
 
-# Build-if-stale — ONE build script (bin/build-app.sh) shared with
-# INSTALL.sh. Only when the binary is missing, in build-only mode, or when
-# no daemon answers: a hotkey press on a running daemon never pays for it
-# (`make` rebuilds + relaunches during development). The daemon ships
-# as a real .app bundle: TCC (mic/speech) keys grants by the BUNDLE ID,
-# stable across rebuilds; build-app.sh re-signs + re-grants after every
-# build. A failed build keeps running the previous binary (a hotkey press
-# must not go dead), except in build-only mode where the failure is the
-# answer.
+# In a checkout, $ROOT/bansho.app is a symlink to /Applications/bansho.app
+# (made by `make install`); follow it so pgrep/open see the real bundle path.
+# Nothing is ever built from here: a missing app means `make install`.
 build() {
-    [ -n "${WS_BIN:-}" ] && return 0
-    [ "$BUNDLED" = 1 ] && return 0
-    if ! "$DIR/build-app.sh"; then
-        [ "${WS_BUILD_ONLY:-}" = "1" ] || [ ! -x "$BIN" ] && exit 1
-    fi
+    [ -x "$BIN" ] && return 0
+    echo "bansho.sh: $APP is not installed — run: make install" >&2
+    exit 1
 }
 
 # Hyper+S (palette) and Hyper+X (screenshot) belong to the QUICK AGENT

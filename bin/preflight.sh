@@ -55,7 +55,7 @@ if [ "$MODE" = app ]; then
         add arch core required 1 "Apple silicon" "$ARCH"
     else
         add arch core required 0 "Apple silicon" "this Mac is $ARCH — the app is built for Apple silicon" \
-            "Install from the git repository instead (./INSTALL.sh builds for this Mac)."
+            "Install from the git repository instead (make install builds for this Mac)."
     fi
     case "$APP" in
         */AppTranslocation/*|/Volumes/*)
@@ -91,7 +91,7 @@ if [ -n "$MARK_MODE" ] && [ "$MARK_MODE" != "$MODE" ]; then
     else
         add other-install core warn 0 "No other install in the way" \
             "${WS_HOME/#$HOME/~} belongs to the installed app (DMG)" \
-            "Run the app's UNINSTALL.sh (or remove the folder) before INSTALL.sh."
+            "Run make uninstall (or remove the folder) before make install."
     fi
 else
     add other-install core warn 1 "No other install in the way" "${MARK_MODE:-first install}"
@@ -158,34 +158,12 @@ if [ "$SHOT_ON" != false ]; then
     esac
 fi
 
-HAVE_BREW=0
 if command -v brew >/dev/null 2>&1; then
-    HAVE_BREW=1
     add brew stack warn 1 "Homebrew" "$(command -v brew)"
-    FORMULAE=" $(brew list --formula -1 2>/dev/null | tr '\n' ' ') "
-    CASKS=" $(brew list --cask -1 2>/dev/null | tr '\n' ' ') "
 else
     add brew stack warn 0 "Homebrew" "not installed" \
-        "Needed for the window borders (borders) and the build tools. Install it from https://brew.sh — it asks for your password once." "url:https://brew.sh"
-    FORMULAE=" "; CASKS=" "
+        "make install uses it to add rust / python when they are missing. Install it from https://brew.sh." "url:https://brew.sh"
 fi
-for f in $BREW_FORMULAE; do
-    if [[ "$FORMULAE" == *" $f "* ]] || command -v "$f" >/dev/null 2>&1 \
-        || { [ "$f" = ripgrep ] && command -v rg >/dev/null 2>&1; } \
-        || { [ "$f" = rust ] && command -v cargo >/dev/null 2>&1; }; then
-        add "brew-$f" stack warn 1 "$f" "installed"
-    else
-        add "brew-$f" stack warn 0 "$f" "not installed" "brew install $f" "brew:$f"
-    fi
-done
-for c in $BREW_CASKS; do
-    if [[ "$CASKS" == *" $c "* ]]; then
-        add "cask-$c" stack warn 1 "$c" "installed"
-    else
-        add "cask-$c" stack warn 0 "$c" "not installed" "brew install --cask $c" "cask:$c"
-    fi
-done
-[ "$HAVE_BREW" = 1 ] || true
 
 if [ -f "$ROOT/symlinks.sh" ]; then
     LINK_ENV=(); [ "$MODE" = app ] && LINK_ENV=(WS_LINK_ROOT="$WS_HOME")
@@ -203,7 +181,7 @@ if [ "$MODE" = repo ]; then
         add cargo dev warn 1 "Rust toolchain" "$(cargo --version 2>/dev/null | head -1)"
     else
         add cargo dev warn 0 "Rust toolchain" "not installed" \
-            "The app is built with cargo (INSTALL.sh installs it):  brew install rust" "term:brew install rust"
+            "The app is built with cargo (make install installs it):  brew install rust" "term:brew install rust"
     fi
     # swiftc builds the test tools (bin/ks-input, ks-ocr, winwatch), not the app
     if command -v swiftc >/dev/null 2>&1 && xcode-select -p >/dev/null 2>&1; then

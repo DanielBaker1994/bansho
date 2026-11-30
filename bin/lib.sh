@@ -23,75 +23,6 @@ ws_python() {
     return 1
 }
 
-# Build leftovers are never kept: every `ws build` (and `ws clean`) removes
-# everything under .build/ that is not on this list, the old second cargo tree
-# rust/target, and run output (flow-runs/, hammer/) older than 3 days.
-# Scratch output belongs in the agent's scratchpad, not here.
-WS_BUILD_KEEP="rust-target dist vm ks-input ks-ocr mcp-sandbox gui-sandbox.lock flow-runs quick-runs hammer sandbox-app"
-ws_prune_build() {
-    local d name
-    rm -rf "$WS_ROOT/rust/target"
-    [ -d "$WS_ROOT/.build" ] || return 0
-    for d in "$WS_ROOT/.build"/* "$WS_ROOT/.build"/.[!.]*; do
-        [ -e "$d" ] || continue
-        name="${d##*/}"
-        case " $WS_BUILD_KEEP " in *" $name "*) continue ;; esac
-        rm -rf "$d"
-    done
-    for d in flow-runs quick-runs hammer; do
-        [ -d "$WS_ROOT/.build/$d" ] && find "$WS_ROOT/.build/$d" -mindepth 1 -maxdepth 1 -mtime +3 -exec rm -rf {} +
-    done
-    return 0
-}
-
-ws_cmd_build() {
-    ws_ensure_signing_identity
-    ws_prune_build
-    if [ "${1:-}" = "--force" ]; then
-        "$WS_ROOT/bin/build-app.sh" --force || exit 1
-        shift
-    elif [ "${1:-}" != "--build-only" ]; then
-        "$WS_ROOT/bin/build-app.sh" || exit 1
-    fi
-    if [ "${1:-}" = "--build-only" ]; then
-        export WS_BUILD_ONLY=1
-    fi
-    ws_permissions_ensure
-    exec "$WS_ROOT/bin/bansho.sh" window
-}
-
-# Stable signing identity so TCC grants survive rebuilds: Developer ID, else the first valid
-# codesigning identity in the keychain, else ad-hoc ("-", grants reset per build).
-# Nothing is created or named by us.
-ws_ensure_signing_identity() {
-    local ids
-    ids="$(security find-identity -v -p codesigning 2>/dev/null)"
-    SIGN_ID="$(printf '%s\n' "$ids" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')"
-    [ -n "$SIGN_ID" ] || SIGN_ID="$(printf '%s\n' "$ids" | grep '"' | head -1 | sed -E 's/.*"(.*)".*/\1/')"
-    SIGN_ID="${SIGN_ID:--}"
-    export SIGN_ID
-}
-
-# ws_tcc_db: print the TCC.db path of the real user (works under sudo).
-ws_tcc_db() {
-    local home="$HOME"
-    if [ -n "${SUDO_USER:-}" ]; then
-        home="$(/usr/bin/dscl . -read "/Users/$SUDO_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
-        home="${home:-/Users/$SUDO_USER}"
-    fi
-    printf '%s\n' "$home/Library/Application Support/com.apple.TCC/TCC.db"
-}
-
-# ws_app_running [DIR]: is the app bundle (default: any $APP_NAME.app) running?
-ws_app_running() { pgrep -f "${1:-$APP_NAME.app}/Contents/MacOS" >/dev/null 2>&1; }
-
-# ws_kill_app [DIR] [-9]: stop the app daemon (SIGTERM, or SIGKILL with -9).
-ws_kill_app() {
-    local sig=()
-    [ "${2:-}" = "-9" ] && sig=(-9)
-    pkill ${sig[@]+"${sig[@]}"} -f "${1:-$APP_NAME.app}/Contents/MacOS" 2>/dev/null || true
-}
-
 ws_cmd_dmg() {
     local notarize=1
     [ "${1:-}" = "--no-notarize" ] && notarize=0
@@ -105,8 +36,8 @@ ws_cmd_dmg() {
             || ws_die "DEVELOPER_ID '$DEVELOPER_ID' is not in the keychain (security find-identity -v -p codesigning)"
     fi
 
-    ws_step "building the app bundle (bin/build-app.sh --dist)"
-    "$WS_ROOT/bin/build-app.sh" --dist || ws_die "build failed"
+    ws_step "building the app bundle (bin/build-app.sh)"
+    "$WS_ROOT/bin/build-app.sh" || ws_die "build failed"
     codesign --verify --deep --strict "$APP" 2>&1 || ws_die "the bundle's signature does not verify"
 
     ws_step "disk image"
@@ -133,7 +64,7 @@ ws_cmd_dmg() {
         local SIG HOW
         SIG="$(codesign -dvv "$APP" 2>&1)"
         case "$SIG" in
-            *"Authority=$SIGN_ID"*) HOW="self-signed ($SIGN_ID)" ;;
+            *"Authority="*) HOW="self-signed ($(printf '%s\n' "$SIG" | sed -n 's/^Authority=//p' | head -1))" ;;
             *) HOW="ad-hoc" ;;
         esac
         printf '\033[32m  \342\234\224 %s\033[0m\n' "$DMG"
@@ -141,89 +72,6 @@ ws_cmd_dmg() {
         printf '    System Settings ▸ Privacy & Security ▸ Open Anyway. Set DEVELOPER_ID +\n'
         printf '    NOTARY_PROFILE in install.conf for a build that opens with a double-click.\033[0m\n'
     fi
-}
-
-ws_cmd_permissions() {
-    case "${1:-grant}" in
-        grant|"") exec "$WS_ROOT/bin/grant-permissions.sh" ;;
-        fix)      ws_permissions_fix ;;
-        *)        ws_die "usage: ws permissions grant|fix" ;;
-    esac
-}
-
-ws_permissions_fix() {
-    local APP="$WS_ROOT/$APP_NAME.app"
-
-    printf '\342\226\270 signing identity\n'
-    ws_ensure_signing_identity
-    echo "  \342\234\224 signing with '$SIGN_ID'"
-
-    echo "\342\226\270 clearing stale Screen Recording grant"
-    tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1
-
-    echo "\342\226\270 rebuilding"
-    "$WS_ROOT/bin/build-app.sh" --force || ws_die "build failed"
-    codesign -dvv "$APP" 2>&1 | grep -qF "Authority=$SIGN_ID" && ! codesign -d -r- "$APP" 2>&1 | grep -q cdhash \
-        || ws_die "app is ad-hoc signed — grants would reset on every rebuild"
-    echo "  \342\234\224 signed with '$SIGN_ID'"
-
-    ws_kill_app; sleep 1
-    "$WS_ROOT/bin/bansho.sh" window >/dev/null 2>&1 &
-    open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-    echo; echo "\342\234\224 done — press Hyper+X and click Allow once (quit + reopen the app if it still complains)."
-}
-
-ws_permissions_ensure() {
-    local APP="$WS_ROOT/$APP_NAME.app"
-    [ -d "$APP" ] || return 0
-
-    local TCC_DB
-    TCC_DB="$(ws_tcc_db)"
-
-    [ -f "$TCC_DB" ] && command -v sqlite3 >/dev/null 2>&1 || return 0
-    [ -r "$TCC_DB" ] && [ -w "$TCC_DB" ] || return 0
-
-    local -a SERVICES=(
-        kTCCServiceMicrophone
-        kTCCServiceSpeechRecognition
-        kTCCServiceSystemPolicyDownloadsFolder
-        kTCCServiceSystemPolicyDesktopFolder
-        kTCCServiceSystemPolicyDocumentsFolder
-    )
-
-    local REQ IS_ADHOC=0
-    REQ="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p')"
-    if [ -z "$REQ" ] || printf '%s' "$REQ" | grep -q 'cdhash'; then
-        IS_ADHOC=1
-    fi
-
-    local need_grant=0
-    for svc in "${SERVICES[@]}"; do
-        if [ "$IS_ADHOC" = 1 ]; then
-            local has
-            has="$(sqlite3 "$TCC_DB" "SELECT count(*) FROM access WHERE service='$svc' AND client='$BUNDLE_ID' AND client_type=0 AND csreq IS NULL AND auth_value=2;" 2>/dev/null)"
-            [ "${has:-0}" -lt 1 ] && need_grant=1 && break
-        else
-            local TMP CSREQ_HEX
-            TMP="$(mktemp)"
-            if printf '%s' "$REQ" | csreq -r- -b "$TMP" 2>/dev/null; then
-                CSREQ_HEX="$(xxd -p "$TMP" | tr -d '\n')"
-                local has
-                has="$(sqlite3 "$TCC_DB" "SELECT count(*) FROM access WHERE service='$svc' AND client='$BUNDLE_ID' AND client_type=0 AND hex(csreq)='$CSREQ_HEX' AND auth_value=2;" 2>/dev/null)"
-                [ "${has:-0}" -lt 1 ] && need_grant=1
-            else
-                local has
-                has="$(sqlite3 "$TCC_DB" "SELECT count(*) FROM access WHERE service='$svc' AND client='$BUNDLE_ID' AND client_type=0 AND csreq IS NULL AND auth_value=2;" 2>/dev/null)"
-                [ "${has:-0}" -lt 1 ] && need_grant=1
-            fi
-            rm -f "$TMP"
-            [ "$need_grant" = 1 ] && break
-        fi
-    done
-
-    [ "$need_grant" = 0 ] && return 0
-
-    "$WS_ROOT/bin/grant-permissions.sh" >/dev/null 2>&1 || true
 }
 
 ws_cmd_fake() {
@@ -374,13 +222,6 @@ PY
     esac
 }
 
-ws_cmd_install()   { exec "$WS_ROOT/INSTALL.sh" "$@"; }
-ws_cmd_uninstall() { exec "$WS_ROOT/UNINSTALL.sh" "$@"; }
-ws_cmd_check()     { exec "$WS_ROOT/bin/preflight.sh" "$@"; }
-ws_cmd_links()     { exec "$WS_ROOT/symlinks.sh" "$@"; }
-ws_cmd_home()      { exec "$WS_ROOT/bin/setup-home.sh" "$@"; }
-ws_cmd_doctor()    { exec "$WS_ROOT/jira/jira-doctor.sh" "$@"; }
-
 ws_cmd_test() {
     case "${1:-all}" in
         ui|vim|focus)
@@ -391,60 +232,3 @@ ws_cmd_test() {
     esac
 }
 
-# ---------------------------------------------------------------- clean -----
-# `ws clean` — stop the running app and wipe build objects so the next build
-# is done from scratch. Default wipes the cargo objects (.build/rust-target)
-# and prunes .build/ (ws_prune_build); `--all` also wipes .build/dist and the
-# repo-root app bundle. The socket/lock files under $TMPDIR are left alone —
-# a stale ws-notes.sock is re-claimed on the next start.
-ws_cmd_clean() {
-    local all=0 a
-    for a in "$@"; do
-        case "$a" in
-            --all) all=1 ;;
-            *)     ws_die "usage: ws clean [--all]" ;;
-        esac
-    done
-
-    ws_step "stopping $APP_NAME"
-    if ws_app_running; then
-        ws_kill_app
-        local i
-        for i in $(seq 1 30); do
-            ws_app_running || break
-            sleep 0.1
-        done
-        if ws_app_running; then
-            ws_warn "app ignores SIGTERM — SIGKILL"
-            ws_kill_app "" -9
-        fi
-        echo "  stopped"
-    else
-        echo "  not running"
-    fi
-
-    local paths=(
-        "$WS_ROOT/.build/rust-target"
-    )
-    ws_prune_build
-    if [ "$all" = 1 ]; then
-        paths+=(
-            "$WS_ROOT/.build/dist"
-            "$WS_ROOT/$APP_NAME.app"
-        )
-    fi
-
-    ws_step "wiping build objects"
-    local p wiped=0 sz
-    for p in "${paths[@]}"; do
-        [ -e "$p" ] || continue
-        sz="$(du -sh "$p" 2>/dev/null | awk '{print $1}')"
-        rm -rf "$p"
-        echo "  removed ${p#"$WS_ROOT"/}${sz:+ ($sz)}"
-        wiped=1
-    done
-    [ "$wiped" = 1 ] || echo "  nothing to wipe"
-
-    echo
-    echo "clean done. next: make  — full cargo rebuild."
-}

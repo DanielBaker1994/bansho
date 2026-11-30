@@ -3,7 +3,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 . "$ROOT/install.conf"
 DIST="$ROOT/.build/dist/$APP_NAME.app"
-[ -d "$DIST" ] || { echo "no dist bundle — run bin/build-app.sh --dist first" >&2; exit 2; }
+[ -d "$DIST" ] || { echo "no dist bundle — run make first" >&2; exit 2; }
 
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT

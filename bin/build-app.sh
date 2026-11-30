@@ -1,221 +1,137 @@
 #!/usr/bin/env bash
-# build-app.sh — build the bansho .app from the Rust workspace (rust/).
+# build-app.sh — compile rust/ and assemble ONE signed, self-contained bundle:
+#   .build/dist/bansho.app
 #
-#   build-app.sh            build if stale, else exit 0
-#   build-app.sh --force    always rebuild
-#   build-app.sh --stale    exit 0 when a rebuild is needed (no build)
-#   build-app.sh --dist     self-contained bundle in .build/dist (resources,
-#                           commands.default.toml, AX helpers)
+#   build-app.sh           build (cargo is incremental, the bundle is always fresh)
+#   build-app.sh --stale   exit 0 when sources are newer than the bundle (no build)
 #
-# The app is the `bansho` binary of rust/ws-rs.
-set -uo pipefail
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$DIR/.." && pwd)"
+# Never touches /Applications or running processes: `make install`
+# (bin/install.sh) owns that. This file's existence is also the "repo mode"
+# marker read by pylib/log_hub.py, settings_hub/paths.py and ks-core paths.rs.
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(cd "$DIR/.." && pwd -P)"
 . "$ROOT/install.conf"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 # NOTE: do NOT export MACOSX_DEPLOYMENT_TARGET=$MACOS_MIN here — the Homebrew
 # rustc produces a corrupt proc-macro dylib for that target.
-
-DIST=0
-[ "${1:-}" = "--dist" ] && DIST=1
-APP="$ROOT/$APP_NAME.app"
-[ "$DIST" = 1 ] && APP="$ROOT/.build/dist/$APP_NAME.app"
+export CARGO_TARGET_DIR="$ROOT/.build/rust-target"
+APP="$ROOT/.build/dist/$APP_NAME.app"
 BIN="$APP/Contents/MacOS/$APP_NAME"
-WORKSPACE="$ROOT/rust"
-CARGO_TARGET_DIR="$ROOT/.build/rust-target"
-export CARGO_TARGET_DIR
-"$DIR/check-macos.sh" || exit 1
-TMP="${TMPDIR:-/tmp}"
-
-# Every app/helper log lives in the date-based logs/ dir (pylib/log_hub.py).
-# Echo its absolute path and drop any orphaned logs left in ~/.cache / /tmp.
-announce_logs() {
-    local day; day="$(date +%Y_%m_%d)"
-    for f in \
-        "$HOME/.cache/ws-crash.log" "$HOME/.cache/ws-aero.log" "$HOME/.cache/aero-debug" \
-        "$HOME/.cache/ws-auth-debug" "$HOME/.cache/ws-auth.log" "$HOME/.cache/ws-voice-debug.log" \
-        "$HOME/.cache/jira/poll.log" "$HOME/.cache/jira/debug.log" "$HOME/.cache/jira/debug.log."{1,2,3,4,5} \
-        "$HOME/.cache/jira/curl.log" "$HOME/.cache/confluence/debug.log" \
-        "$HOME/.cache/confluence/debug.log."{1,2,3,4,5} "$HOME/.cache/confluence/curl.log" \
-        "$HOME/.cache/notifications/poll.log" "$HOME/.cache/bansho/settings-hub.log" \
-        "/tmp/ws-debug.log" "$TMP/ws-launch.log" "/tmp/jira-poll.out.log" "/tmp/jira-poll.err.log"; do
-        [[ -f "$f" ]] && rm -f "$f"
-    done
-    echo "📝 Logs: $ROOT/logs/$day"
-}
-
-command -v cargo >/dev/null 2>&1 || {
-    echo "build-app: cargo not found — install Rust (rustup or 'brew install rust')" >&2; exit 1; }
+RES="$APP/Contents/Resources"
 
 stale() {
     [ -x "$BIN" ] || return 0
-    [ -n "$(find "$WORKSPACE" \( -path "$WORKSPACE/target" -prune \) -o \
-        \( -name '*.rs' -o -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name '*.toml' \) \
-        -newer "$BIN" -print 2>/dev/null | head -1)" ] && return 0
-    local f
-    for f in "$ROOT/Info.plist" "$ROOT/install.conf"; do
+    [ -n "$(find "$ROOT/rust" -path "$ROOT/rust/target" -prune -o \
+        \( -name '*.rs' -o -name '*.toml' -o -name 'Cargo.lock' \) -newer "$BIN" -print 2>/dev/null | head -1)" ] && return 0
+    for f in "$ROOT/Info.plist" "$ROOT/install.conf" "$ROOT/entitlements.plist"; do
         [ "$f" -nt "$BIN" ] && return 0
     done
     return 1
 }
-
 case "${1:-}" in
     --stale) stale; exit $? ;;
-    --force|--dist) ;;
-    "") stale || { announce_logs; exit 0; } ;;
-    *) echo "usage: build-app.sh [--force|--stale|--dist]" >&2; exit 2 ;;
+    "") ;;
+    *) echo "usage: build-app.sh [--stale]" >&2; exit 2 ;;
 esac
 
-[ "$DIST" = 1 ] && rm -rf "$APP"
-mkdir -p "$(dirname "$BIN")" "$APP/Contents/Resources"
-BUILD_TMP="$(mktemp "$TMP/ws-build.XXXXXX")" || exit 1
-LOG="$BUILD_TMP.log"
-PLIST="$BUILD_TMP.plist"
-trap 'rm -f "$BUILD_TMP" "$PLIST" "$LOG"' EXIT
+"$DIR/check-macos.sh"
+command -v cargo >/dev/null || { echo "build-app: cargo not found — run: brew install rust" >&2; exit 1; }
 
-if ! (cd "$WORKSPACE" && cargo build --release -p ws-rs -p ws-helpers) >"$LOG" 2>&1; then
-    grep -E 'error(\[|:)' -A4 "$LOG" >&2 || cat "$LOG" >&2
-    echo "build-app: cargo build failed (log: $LOG)" >&2
-    trap - EXIT
-    rm -f "$BUILD_TMP" "$PLIST"
+# Stable signing identity keeps TCC grants (Full Disk Access, Screen Recording,
+# Accessibility, mic) sticky across rebuilds: DEVELOPER_ID > a Developer ID
+# Application cert > the first valid codesigning cert > ad-hoc (grants reset
+# on every build). Same rule as murmur's Makefile — both apps share the cert.
+sign_id() {
+    [ -n "${DEVELOPER_ID:-}" ] && { echo "$DEVELOPER_ID"; return; }
+    local ids id
+    ids="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+    id="$(printf '%s\n' "$ids" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/' || true)"
+    [ -n "$id" ] || id="$(printf '%s\n' "$ids" | grep '"' | head -1 | sed -E 's/.*"(.*)".*/\1/' || true)"
+    echo "${id:--}"
+}
+SIGN="$(sign_id)"
+
+# ---- compile -----------------------------------------------------------------
+LOG="$(mktemp "${TMPDIR:-/tmp}/bansho-cargo.XXXXXX")"
+echo "cargo build --release …"
+if ! (cd "$ROOT/rust" && cargo build --release -p ws-rs -p ws-helpers) >"$LOG" 2>&1; then
+    grep -E 'error(\[|:)' -A6 "$LOG" >&2 || tail -40 "$LOG" >&2
+    echo "build-app: cargo build failed (full log: $LOG)" >&2
     exit 1
-fi
-cp "$CARGO_TARGET_DIR/release/$APP_NAME" "$BUILD_TMP" || {
-    echo "build-app: no binary at $CARGO_TARGET_DIR/release/$APP_NAME" >&2; exit 1; }
-
-cp "$ROOT/Info.plist" "$PLIST" || { echo "build-app: cannot read $ROOT/Info.plist" >&2; exit 1; }
-pl_set() {
-    /usr/libexec/PlistBuddy -c "Add :$1 $2 $3" "$PLIST" >/dev/null 2>&1 \
-        || /usr/libexec/PlistBuddy -c "Set :$1 $3" "$PLIST" >/dev/null 2>&1
-}
-pl_set CFBundleShortVersionString string "$APP_VERSION"
-pl_set CFBundleVersion string "$APP_VERSION"
-pl_set LSMinimumSystemVersion string "$MACOS_MIN"
-pl_set CFBundleIconFile string AppIcon
-
-build_icon() {
-    local src="$ROOT/app_icon.png" out="$APP/Contents/Resources/AppIcon.icns" set n
-    [ -f "$src" ] || return 0
-    [ -f "$out" ] && [ ! "$src" -nt "$out" ] && return 0
-    set="$(mktemp -d "$TMP/ws-icon.XXXXXX")/AppIcon.iconset"
-    mkdir -p "$set"
-    for n in 16 32 128 256; do
-        sips -z "$n" "$n" "$src" --out "$set/icon_${n}x${n}.png" >/dev/null 2>&1
-        sips -z $((n * 2)) $((n * 2)) "$src" --out "$set/icon_${n}x${n}@2x.png" >/dev/null 2>&1
-    done
-    sips -z 512 512 "$src" --out "$set/icon_512x512.png" >/dev/null 2>&1
-    iconutil -c icns "$set" -o "$out" >/dev/null 2>&1
-    rm -rf "$(dirname "$set")"
-}
-
-bundle_resources() {
-    local res="$APP/Contents/Resources" d f h
-    for d in $RESOURCE_LINK_DIRS $RESOURCE_SEED_DIRS; do
-        [ "$d" = bin ] && continue
-        [ -d "$ROOT/$d" ] || continue
-        mkdir -p "$res/$d"
-        (cd "$ROOT" && git ls-files -co --exclude-standard -- "$d") | while IFS= read -r f; do
-            mkdir -p "$res/$(dirname "$f")"
-            cp -p "$ROOT/$f" "$res/$f"
-        done
-    done
-    mkdir -p "$res/bin"
-    for f in $RESOURCE_BIN; do cp -p "$ROOT/bin/$f" "$res/bin/$f" || return 1; done
-    for f in $RESOURCE_FILES; do cp -p "$ROOT/$f" "$res/$f" || return 1; done
-    awk '
-        /^\[/ { sec = $0 }
-        /^config[ \t]*=.*fake\.json/ { next }   # bin/fake-confluence.sh start
-        /^vim-bin[ \t]*=/ { print "vim-bin = \"nvim\""; next }
-        # Jira needs a site + token first: off until "Enable Jira" in the menu
-        sec == "[jira]" && /^enabled[ \t]*=/ { print "enabled = false"; next }
-        # /screenshot: the Flameshot defaults, not the owner flameshot.ini
-        # (no apostrophes in here: this awk program is single-quoted)
-        sec == "[screenshot]" && /^contrast-opacity[ \t]*=/ { print "contrast-opacity = 190"; next }
-        sec == "[screenshot]" && /^draw-color[ \t]*=/ { print "draw-color = \"#ff0000\""; next }
-        sec == "[screenshot]" && /^save-path[ \t]*=/ { print "save-path = \"~/Desktop\""; next }
-        sec == "[screenshot]" && /^start-mode[ \t]*=/ { print "start-mode = \"screenshot\""; next }
-        { print }' "$ROOT/commands.toml" > "$res/commands.default.toml"
-    printf '%s\n' "$APP_VERSION" > "$res/VERSION"
-    # The notify AX helpers (rust/ws-helpers), found by notify_poll.py.
-    mkdir -p "$res/helpers-bin"
-    for h in $HELPER_BINS; do
-        cp -p "$CARGO_TARGET_DIR/release/$h" "$res/helpers-bin/$h" || {
-            echo "build-app: helper $h missing from the cargo build" >&2; return 1; }
-    done
-    find "$res" -name '__pycache__' -type d -prune -exec rm -rf {} +
-    find "$res" -name '.DS_Store' -delete
-}
-
-# The swap stops the quick agent too; remember it so it comes back (below)
-# and the next Hyper+S / Hyper+X is not a cold start.
-QUICK_WAS_UP=0
-pgrep -f "$APP/Contents/MacOS/$APP_NAME quick" >/dev/null 2>&1 && QUICK_WAS_UP=1
-[ "$DIST" = 1 ] || pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
-mv "$BUILD_TMP" "$BIN"
-chmod 755 "$BIN"
-cp "$PLIST" "$APP/Contents/Info.plist"
-rm -f "$PLIST"
-build_icon
-if [ "$DIST" = 1 ]; then
-    bundle_resources || exit 1
 fi
 rm -f "$LOG"
 
-clear_cstemp() { rm -f "$APP/Contents/MacOS/"*.cstemp; }
-clear_cstemp
-# Strip extended attributes (FinderInfo / iCloud / quarantine detritus) that
-# make codesign fail with "resource fork, Finder information, or similar detritus not allowed".
-xattr -cr "$APP" 2>/dev/null || true
+# ---- assemble a fresh bundle (never patch an old one: no stale signatures) ---
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$RES/bin" "$RES/helpers-bin"
+cp "$CARGO_TARGET_DIR/release/$APP_NAME" "$BIN"
+chmod 755 "$BIN"
+printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# Resolve the best available stable codesigning identity so TCC grants survive
-# rebuilds and fresh checkouts on another Mac:
-#   DEVELOPER_ID > Developer ID Application > first valid cert > ad-hoc.
-RESOLVED_SIGN="${DEVELOPER_ID:-}"
-if [ -z "$RESOLVED_SIGN" ]; then
-    RESOLVED_SIGN="$(security find-identity -v -p codesigning 2>/dev/null \
-        | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')"
-fi
-if [ -z "$RESOLVED_SIGN" ]; then
-    RESOLVED_SIGN="$(security find-identity -v -p codesigning 2>/dev/null \
-        | grep '"' | head -1 | sed -E 's/.*"(.*)".*/\1/')"
-fi
-RESOLVED_SIGN="${RESOLVED_SIGN:--}"
+cp "$ROOT/Info.plist" "$APP/Contents/Info.plist"
+pl_set() {
+    /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$APP/Contents/Info.plist" >/dev/null 2>&1 \
+        || /usr/libexec/PlistBuddy -c "Set :$1 $2" "$APP/Contents/Info.plist" >/dev/null
+}
+pl_set CFBundleShortVersionString "$APP_VERSION"
+pl_set CFBundleVersion "$APP_VERSION"
+pl_set LSMinimumSystemVersion "$MACOS_MIN"
+pl_set CFBundleIconFile AppIcon
 
-if [ "$DIST" = 1 ] && [ -n "${DEVELOPER_ID:-}" ]; then
-    for f in "$APP/Contents/Resources/helpers-bin/"*; do
-        codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$f" || exit 1
+# icon: cached in .build, re-rendered only when app_icon.png changes
+ICNS="$ROOT/.build/AppIcon.icns"
+if [ -f "$ROOT/app_icon.png" ] && { [ ! -f "$ICNS" ] || [ "$ROOT/app_icon.png" -nt "$ICNS" ]; }; then
+    set_dir="$(mktemp -d)/AppIcon.iconset"; mkdir -p "$set_dir"
+    for n in 16 32 128 256 512; do
+        sips -z "$n" "$n" "$ROOT/app_icon.png" --out "$set_dir/icon_${n}x${n}.png" >/dev/null
+        sips -z $((n * 2)) $((n * 2)) "$ROOT/app_icon.png" --out "$set_dir/icon_${n}x${n}@2x.png" >/dev/null
     done
-    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" \
-        --identifier "$BUNDLE_ID" --entitlements "$ROOT/entitlements.plist" "$APP" || {
-            echo "build-app: Developer ID signing failed ($DEVELOPER_ID)" >&2; exit 1; }
-    exit 0
+    iconutil -c icns "$set_dir" -o "$ICNS"
+    rm -rf "$(dirname "$set_dir")"
 fi
+[ -f "$ICNS" ] && cp "$ICNS" "$RES/AppIcon.icns"
 
-if [ "$DIST" = 1 ] && [ -d "$APP/Contents/Resources/helpers-bin" ]; then
-    for f in "$APP/Contents/Resources/helpers-bin/"*; do
-        [ -f "$f" ] || continue
-        perl -e 'alarm 30; exec @ARGV' codesign --force --sign "$RESOLVED_SIGN" --timestamp=none "$f" >/dev/null 2>&1 || true
+# resources: tracked + untracked-but-not-ignored files only (no caches, no junk)
+for d in $RESOURCE_LINK_DIRS $RESOURCE_SEED_DIRS; do
+    { [ "$d" = bin ] || [ ! -d "$ROOT/$d" ]; } && continue
+    (cd "$ROOT" && git ls-files -co --exclude-standard -- "$d") | while IFS= read -r f; do
+        mkdir -p "$RES/$(dirname "$f")"
+        cp -p "$ROOT/$f" "$RES/$f"
     done
-fi
+done
+for f in $RESOURCE_BIN; do cp -p "$ROOT/bin/$f" "$RES/bin/$f"; done
+for f in $RESOURCE_FILES; do cp -p "$ROOT/$f" "$RES/$f"; done
+for h in $HELPER_BINS; do cp -p "$CARGO_TARGET_DIR/release/$h" "$RES/helpers-bin/$h"; done
+awk '
+    /^\[/ { sec = $0 }
+    /^config[ \t]*=.*fake\.json/ { next }
+    /^vim-bin[ \t]*=/ { print "vim-bin = \"nvim\""; next }
+    # Jira needs a site + token first: off until "Enable Jira" in the menu
+    sec == "[jira]" && /^enabled[ \t]*=/ { print "enabled = false"; next }
+    # /screenshot: the Flameshot defaults, not the owner flameshot.ini
+    # (no apostrophes in here: this awk program is single-quoted)
+    sec == "[screenshot]" && /^contrast-opacity[ \t]*=/ { print "contrast-opacity = 190"; next }
+    sec == "[screenshot]" && /^draw-color[ \t]*=/ { print "draw-color = \"#ff0000\""; next }
+    sec == "[screenshot]" && /^save-path[ \t]*=/ { print "save-path = \"~/Desktop\""; next }
+    sec == "[screenshot]" && /^start-mode[ \t]*=/ { print "start-mode = \"screenshot\""; next }
+    { print }' "$ROOT/commands.toml" > "$RES/commands.default.toml"
+printf '%s\n' "$APP_VERSION" > "$RES/VERSION"
 
-SIGN_OPTS=(--force --sign "$RESOLVED_SIGN" --identifier "$BUNDLE_ID" --timestamp=none)
-[ -f "$ROOT/entitlements.plist" ] && SIGN_OPTS+=(--entitlements "$ROOT/entitlements.plist")
-case "$RESOLVED_SIGN" in
-    *"Developer ID Application"*) SIGN_OPTS+=(--options runtime) ;;
-esac
-perl -e 'alarm 30; exec @ARGV' codesign "${SIGN_OPTS[@]}" "$APP" >/dev/null 2>&1 \
-    || { echo "build-app: codesign with '$RESOLVED_SIGN' failed — run 'make perms'" >&2; exit 1; }
-clear_cstemp
-echo "built $APP  [signed: $RESOLVED_SIGN]"
+# ---- sign ----------------------------------------------------------------------
+# Garbage that makes codesign refuse or leaves a stale signature: caches, Finder
+# files, half-written *.cstemp from a killed codesign, and extended attributes
+# ("resource fork, Finder information, or similar detritus not allowed").
+find "$APP" \( -name '__pycache__' -o -name '.DS_Store' -o -name '*.cstemp' -o -name '*.pyc' \) -prune -exec rm -rf {} +
+xattr -cr "$APP"
 
-[ "$DIST" = 1 ] && exit 0
-
-"$DIR/grant-permissions.sh" "$BUNDLE_ID" "$APP" >/dev/null 2>&1 || true
-
-# Restart the quick agent the swap stopped (LaunchServices, for TCC; no start
-# action, so nothing appears on screen).
-[ "$QUICK_WAS_UP" = 1 ] && open -n -g "$APP" --args quick >/dev/null 2>&1
-
-announce_logs
-
+OPTS=(--force --sign "$SIGN" --timestamp=none)
+case "$SIGN" in *"Developer ID Application"*) OPTS=(--force --sign "$SIGN" --timestamp --options runtime) ;; esac
+quiet() { "$@" 2> >(grep -v 'replacing existing signature' >&2); }   # cargo's linker signature
+for h in "$RES/helpers-bin/"*; do quiet codesign "${OPTS[@]}" "$h"; done
+quiet codesign "${OPTS[@]}" --identifier "$BUNDLE_ID" --entitlements "$ROOT/entitlements.plist" "$APP"
+codesign --verify --deep --strict "$APP"
+echo "built $APP  [signed: $SIGN]"
+[ "$SIGN" = - ] && echo "  ! ad-hoc signature: macOS will re-ask for every permission after each build" >&2
 exit 0

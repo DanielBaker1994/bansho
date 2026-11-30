@@ -1,8 +1,8 @@
 # Bansho (bansho)
 
 A macOS app: a Hyper+S command palette and Hyper+X screenshots, plus files / Jira / Confluence / AI views,
-with a borders focused-window outline. Native AppKit app written in Rust
-(objc2; `rust/`), no runtime dependencies beyond what the installer brings.
+Native AppKit app written in Rust (objc2; `rust/`). Runtime needs: python ≥ 3.11
+(for `pylib/`); building needs cargo + the Xcode command line tools. Nothing else.
 
 ## Docs map
 
@@ -30,7 +30,7 @@ Open `bansho-<version>.dmg`, drag the app to **Applications**,
 open it. The first run shows **Setup & Health Check**: what this Mac has and
 what is missing (no Apple on-device model → the AI view is off, everything
 else works). Files, Jira, Confluence and AI work straight away; the
-Window borders (borders — Homebrew) are one optional button in that window; the Hyper hotkeys come with the app. Your settings live in
+Hyper hotkeys come with the app. Your settings live in
 `~/.config/bansho` (`commands.toml`, `rules/`, `config/`);
 updating = dragging the new app over the old one.
 
@@ -38,7 +38,7 @@ Build the image: `make dmg` (→ `.build/dist/`). With `DEVELOPER_ID` +
 `NOTARY_PROFILE` set in `install.conf` it is signed and notarized; without
 them it is self-signed and other Macs need System Settings ▸ Privacy &
 Security ▸ Open Anyway. Uninstall:
-`/Applications/bansho.app/Contents/Resources/UNINSTALL.sh`.
+`/Applications/bansho.app/Contents/Resources/bin/install.sh uninstall`.
 
 ### From source
 
@@ -46,16 +46,21 @@ Security ▸ Open Anyway. Uninstall:
 **There is ONE command.** From the repo root:
 
 ```
-make install     checks the Mac, installs brew deps, links configs, builds,
-                 signs, installs /Applications/bansho.app and launches it
+make install     asks for your password once, builds + signs, stops every bansho
+                 process, replaces /Applications/bansho.app, adds the login item, launches
 ```
+
+First install only: turn bansho on under System Settings ▸ Privacy & Security ▸
+**Full Disk Access** (the installer opens the pane and reveals the app — drag it in).
+That one grant covers Desktop, Documents, Downloads and every other folder, and it
+survives rebuilds (the app is always signed with the same cert). `make perms`
+reopens the panes.
 
 Re-run it after every `git pull`: it is idempotent and is also the update command
 (the app in /Applications is a built copy; pulling alone never changes it).
 Uninstall: `make uninstall`.
 
-No checkout yet? `curl -fsSL …/INSTALL.sh | bash` clones the repo (default
-`~/.config/bansho`) and runs `make install` for you.
+No checkout yet? `git clone https://github.com/DanielBaker1994/dotfileApp.git ~/.config/bansho && make -C ~/.config/bansho install`.
 
 Repo: `https://github.com/DanielBaker1994/dotfileApp.git`
 
@@ -66,7 +71,6 @@ Repo: `https://github.com/DanielBaker1994/dotfileApp.git`
 | Command palette | Hyper+S — the tools (Find Recent Files, Create File, Text to Table, Pretty Print, Find Window); type to narrow |
 | Every shortcut + setting (search, edit, rebind, clash report) | Hyper+/ — `bin/ws-settings` (`--help`: keys, settings, set, undo, bind, conflicts, export md, doctor) |
 | Jira / Health windows | menu-bar **wrench** icon |
-| Window borders | borders (brew service) |
 | Jira window | the palette or the menu bar — spreadsheet table, columns from `commands.toml [jira] columns` |
 | AI view | Hyper+S → /ai — Apple's on-device model (`fm`) driven by rule files in `rules/*.md` (Grammar Check: grammar + Markdown formatting for Outlook); right pane = Diff / Markdown / Outlook preview, ⧉ Copy = rich text (HTML + RTF + Markdown via pandoc), Ctrl+Enter runs |
 | Jira poll on/off + options | wrench menu → **Enable Jira** / **Disable Jira** (asks whether to keep polling in the background) / **Toggle Jira Window**; the Jira view's **Tickets \| Config** pill → **Config** shows the poll jobs, schedules, Force Poll and Setup… |
@@ -77,12 +81,12 @@ Repo: `https://github.com/DanielBaker1994/dotfileApp.git`
 Use `make` from the repo root (`make help` lists every target):
 
 ```bash
-make                        # build, sign with a stable cert, ensure TCC perms, relaunch
-make build                  # build & sign only (no relaunch)
-make install                # build self-contained app, sign, install to /Applications, launch
+make                        # build + sign .build/dist/bansho.app (touches nothing installed)
+make install                # password once, build, stop all bansho processes, install, launch
+make uninstall              # remove app, login items, privacy grants, caches
 make test                   # run all unit tests (or: make test SUITE=screenshot)
-make clean                  # stop app + wipe build objects
-make perms                  # fix/reset signing identity & macOS TCC permissions
+make clean                  # wipe build output + workspace junk
+make perms                  # open Full Disk Access / Screen Recording, reveal the app
 make doctor                 # health check of the whole stack
 make dmg                    # build the distributable disk image
 ```
@@ -94,12 +98,12 @@ make dmg                    # build the distributable disk image
   window; `views/` files, jira, confluence, AI, screenshot, …;
   `engines/` pure logic; `panes/` pane focus + vim keys
 - `rust/ws-helpers` — the notify AX helper (`dock_badges`)
-- `bin/build-app.sh` — `cargo build` → the signed `bansho.app`
+- `bin/build-app.sh` — `cargo build` → the signed `.build/dist/bansho.app`
+- `bin/install.sh` — install / uninstall / stop / perms (what the Makefile calls)
 - `commands.toml` — every user-facing string + window definition (the app is
   config-driven; new windows need no code)
 - `bin/bansho.sh` — hotkey launcher (pings the daemon, launches via
   LaunchServices so mic/speech TCC grants attach to the app bundle)
-- `bin/grant-permissions.sh` — writes the mic + speech TCC grants
 - `jira/` — python poller (stdlib only): `jira_api.py` (API client, JQL
   queries, `--sync`, curl logging), `jira_poll.py` (per-endpoint scheduler,
   lock, publish), `jira_config.py` (config.json load/migrate/validate +
@@ -175,5 +179,5 @@ every poll job is one entry of `endpoints` in `~/.config/bansho-local/jira/confi
 ## Uninstall
 
 ```bash
-./UNINSTALL.sh
+make uninstall
 ```
