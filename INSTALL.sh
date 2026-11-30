@@ -18,14 +18,15 @@ usage() {
     printf '%s\n' \
         'INSTALL.sh — THE one command for this app.' \
         '' \
-        '  ./INSTALL.sh             install everything (direct, verbose)' \
+        '  ./INSTALL.sh             install everything (same as: make install)' \
+        '  ./INSTALL.sh deps        only the Mac checks, brew deps, config links, borders' \
         '  ./INSTALL.sh validate    check every symlink (prompt to fix)' \
         '  ./INSTALL.sh validate --check  read-only; exit 1 if wrong' \
         '  ./INSTALL.sh validate --fix    repair without asking' \
         '  ./INSTALL.sh uninstall   remove everything (same as UNINSTALL.sh)' \
         '  ./INSTALL.sh help        show this' \
         '' \
-        "That's it. If you are not sure what to run:  ./INSTALL.sh"
+        "That's it. If you are not sure what to run:  make install"
 }
 
 case "${1:-}" in
@@ -45,6 +46,11 @@ case "${1:-}" in
     uninstall|--uninstall)
         "$ROOT/UNINSTALL.sh"
         exit 0
+        ;;
+    deps|--deps)
+        ;;
+    done)
+        INSTALL_DONE=1
         ;;
     "")
         ;;
@@ -73,6 +79,27 @@ if [ ! -d "$ROOT/.git" ]; then
     exec bash "$DEST/INSTALL.sh"
 fi
 
+if [ -n "${INSTALL_DONE:-}" ]; then
+printf "\n${GREEN}══════════════════════════════════════════════════════════════${RESET}\n"
+printf "${GREEN}  INSTALL COMPLETE${RESET}\n"
+printf "${GREEN}══════════════════════════════════════════════════════════════${RESET}\n"
+printf "${DIM}One-time manual steps (cannot be automated by macOS):${RESET}\n"
+printf "  1. Hyper key: the hotkeys are Hyper+S / X / /, Hyper = ctrl+alt+cmd+shift\n"
+printf "     (map a key to it with the tool you already use, or set [app] quick-hotkey-*).\n"
+printf "  2. Jira (optional): menu bar wrench → Enable Jira (asks for site +\n"
+printf "     token), then the Jira window's Tickets|Config pill → Config. Poll jobs = the \"endpoints\"\n"
+printf "     list in ~/.config/bansho-local/jira/config.json (one job → one JSON file → one\n"
+printf "     Jira window tab, written to ~/.cache/bansho/jira_json/).\n"
+printf "  4. Use it:\n"
+printf "       Hyper+S            switcher popup (search '/' for commands)\n"
+printf "       menu bar wrench    jira / health checks\n"
+printf "\nUninstall anytime with: ./UNINSTALL.sh\n"
+    exit 0
+fi
+if [ -z "${1:-}" ]; then
+    exec make -C "$ROOT" install
+fi
+
 STEP="starting"
 die() {
     printf "\n${RED}INSTALL FAILED at step: %s${RESET}\n" "$STEP"
@@ -92,7 +119,7 @@ ${RESET}"
 printf "${DIM}This script installs a macOS app that gives you a file browser, a Jira\nissue browser, Confluence / AI views, and a switcher popup —\nplus window borders.${RESET}\n"
 
 STEP="checking your Mac"
-step "0/6 checking your Mac"
+step "0/4 checking your Mac"
 if ! command -v swiftc >/dev/null 2>&1 || ! xcode-select -p >/dev/null 2>&1; then
     warn "Xcode command-line tools missing — installing them"
     xcode-select --install || true
@@ -102,17 +129,6 @@ fi
 ok "this Mac can build and run the app (! lines = optional features that are off)"
 
 "$ROOT/bin/setup-home.sh" repo >/dev/null || die "could not prepare ~/.config/bansho"
-for other in "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app"; do
-    [ -d "$other" ] || continue
-    warn "$other is still installed (the DMG copy)"
-    if [ -t 0 ]; then
-        read -r -p "    Move it to the Trash? [y/N] " ans
-        case "$ans" in y|Y|yes|YES)
-            pkill -f "$other/Contents/MacOS" 2>/dev/null || true
-            mv "$other" "$HOME/.Trash/$APP_NAME-$(date +%s).app" && ok "moved to the Trash" ;;
-        esac
-    fi
-done
 if "$ROOT/bin/clean-stale-permissions.sh" >/dev/null 2>&1; then
     ok "no stale workspace-switcher privacy grants"
 else
@@ -120,7 +136,7 @@ else
 fi
 
 STEP="installing Homebrew"
-step "1/6 Homebrew (the package manager)"
+step "1/4 Homebrew (the package manager)"
 if command -v brew >/dev/null 2>&1; then
     ok "Homebrew already installed ($(brew --version | head -1))"
 else
@@ -133,7 +149,7 @@ else
 fi
 
 STEP="installing dependencies"
-step "2/6 dependencies (brew)"
+step "2/4 dependencies (brew)"
 for f in $BREW_FORMULAE; do
     if brew list "$f" >/dev/null 2>&1 || { [ "$f" = rust ] && command -v cargo >/dev/null 2>&1; }; then
         ok "$f already installed"
@@ -155,53 +171,20 @@ done
 ok "all dependencies present (font-hack-nerd-font powers the terminal glyphs)"
 
 STEP="installing configs"
-step "3/6 configs (symlinked into the repo)"
+step "3/4 configs (symlinked into the repo)"
 ensure_sym_links || die "a real file is in the way of a config link (see ✘ above)"
 ok "configs linked to the repo (${CONFIG_DIRS:-home link only})"
-step "3b/6 your config folder (personal settings, kept outside the repo)"
+step "3b/4 your config folder (personal settings, kept outside the repo)"
 info "bansho checks and uses ONE folder for your own settings: the"
 info "commands.toml override, pinned folders, Jira + Confluence credentials."
 info "Set its location in pylib/paths.json (configDir)."
 "$ROOT/bin/check-overrides.sh" --offer
 
-STEP="building the app"
-step "4/6 building bansho.app (cargo build of rust/)"
-info "compiling (first run also fetches and compiles crates — a few minutes)…"
-"$ROOT/bin/build-app.sh" --force
-ok "compiled + code-signed + permissions granted"
-
 STEP="starting services"
-step "5/6 starting borders (focused-window border)"
+step "4/4 starting borders (focused-window border)"
 for svc in $BREW_SERVICES; do
     brew services start "$svc" >/dev/null 2>&1 || true
 done
 ok "$BREW_SERVICES running"
 
-STEP="opening the app"
-step "6/6 opening the app"
-pkill -f "$APP_NAME.app/Contents/MacOS" 2>/dev/null || true
-sleep 1
-open -n -g "$ROOT/$APP_NAME.app" --args voice >/dev/null 2>&1 || true
-ok "app launched — the voice window should be on screen"
-# Hyper+S / Hyper+X are served by the small quick agent: start it at login too
-# (LaunchAgent through LaunchServices) and now.
-if "$ROOT/bin/quick-agent.sh" install >/dev/null 2>&1; then
-    ok "quick agent (Hyper+S / Hyper+X) starts at login"
-else
-    warn "could not install the quick agent login item — run bin/quick-agent.sh install"
-fi
-
-printf "\n${GREEN}══════════════════════════════════════════════════════════════${RESET}\n"
-printf "${GREEN}  INSTALL COMPLETE${RESET}\n"
-printf "${GREEN}══════════════════════════════════════════════════════════════${RESET}\n"
-printf "${DIM}One-time manual steps (cannot be automated by macOS):${RESET}\n"
-printf "  1. Hyper key: the hotkeys are Hyper+S / X / /, Hyper = ctrl+alt+cmd+shift\n"
-printf "     (map a key to it with the tool you already use, or set [app] quick-hotkey-*).\n"
-printf "  2. Jira (optional): menu bar wrench → Enable Jira (asks for site +\n"
-printf "     token), then the Jira window's Tickets|Config pill → Config. Poll jobs = the \"endpoints\"\n"
-printf "     list in ~/.config/bansho-local/jira/config.json (one job → one JSON file → one\n"
-printf "     Jira window tab, written to ~/.cache/bansho/jira_json/).\n"
-printf "  4. Use it:\n"
-printf "       Hyper+S            switcher popup (search '/' for commands)\n"
-printf "       menu bar wrench    jira / health checks\n"
-printf "\nUninstall anytime with: ./UNINSTALL.sh\n"
+ok "dependencies ready"

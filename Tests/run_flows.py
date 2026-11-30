@@ -50,7 +50,9 @@ SANDBOX = os.path.join(ROOT, ".build", "fr")
 FRESH_APP = os.path.join(ROOT, ".build", "sandbox-app", "bansho.app")
 RELEASE_BIN = os.path.join(ROOT, ".build", "rust-target", "release", "bansho")
 GUI_LOCK = os.path.join(ROOT, ".build", "gui-sandbox.lock")
-CODESIGN_ID = "kitchen-sink codesign"
+CODESIGN_ID = next((l.split('"')[1] for l in subprocess.run(
+    ["security", "find-identity", "-v", "-p", "codesigning"], capture_output=True, text=True).stdout.splitlines()
+    if '"' in l), "-")  # first valid identity, else ad-hoc
 BUNDLE_ID = "dev.danielbaker.bansho"
 # --settle: how long a failing state oracle keeps re-reading state before it fails
 # (0 = read once, as the table's "no retry" contract says; a slower VM needs some).

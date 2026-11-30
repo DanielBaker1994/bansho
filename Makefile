@@ -3,7 +3,7 @@
 # Common targets:
 #   make           build, sign with a stable identity, ensure TCC perms, relaunch
 #   make build     build & sign only (no relaunch)
-#   make install   build self-contained app, sign, install to /Applications, launch
+#   make install   THE install/update command: deps, links, build, sign, install to /Applications, launch
 #   make test      run unit tests (SUITE=screenshot make test for one suite)
 #   make clean     stop app and wipe build artifacts
 #   make perms     fix/reset signing identity and macOS TCC permissions
@@ -18,25 +18,19 @@ DIST_APP  := .build/dist/$(APP_BUNDLE)
 INSTALLED := /Applications/$(APP_BUNDLE)
 SUITE     ?= all
 
-# Stable signing identity resolution (keeps macOS TCC grants sticky across
-# rebuilds and fresh pulls on another Mac):
-#   1. Developer ID Application (if installed in keychain)
-#   2. Local self-signed "kitchen-sink codesign" cert (auto-created if missing)
-#   3. Any other valid codesigning identity in keychain
-# Never silently falls back to ad-hoc `-`, which changes cdhash every build
-# and forces re-granting Screen Recording / Accessibility after every `make`.
+# Stable signing identity (keeps TCC grants sticky across rebuilds and pulls): Developer ID,
+# else the first valid codesigning identity in the keychain, else ad-hoc "-".
 SIGN_ID := $(shell security find-identity -v -p codesigning 2>/dev/null \
              | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')
 ifeq ($(strip $(SIGN_ID)),)
 SIGN_ID := $(shell security find-identity -v -p codesigning 2>/dev/null \
-             | grep "kitchen-sink codesign" | head -1 | sed -E 's/.*"(.*)".*/\1/')
+             | grep '"' | head -1 | sed -E 's/.*"(.*)".*/\1/')
 endif
 ifeq ($(strip $(SIGN_ID)),)
-SIGN_ID := $(shell security find-identity -v -p codesigning 2>/dev/null \
-             | head -1 | sed -E 's/.*"(.*)".*/\1/')
+SIGN_ID := -
 endif
 
-.PHONY: all build run install uninstall test clean perms dmg doctor check links home help
+.PHONY: .deps all build run install uninstall test clean perms dmg doctor check links home help
 
 all: run
 
@@ -52,10 +46,13 @@ help:
 	@echo "  make doctor    run full-stack health check"
 	@echo "  make uninstall remove installed app & launch agents"
 
-# Ensure a valid, unlocked codesigning identity exists on this Mac (creates and
-# trusts a local self-signed "kitchen-sink codesign" cert if none is found).
+# Mac checks, brew deps, config links, borders (idempotent; INSTALL.sh deps).
+.deps:
+	@./INSTALL.sh deps
+
+# Prune old build output.
 .ensure-sign:
-	@bash -c '. bin/lib.sh && ws_ensure_signing_identity && ws_prune_build'
+	@bash -c '. bin/lib.sh && ws_prune_build'
 
 build: .ensure-sign
 	@SIGN_ID="$(SIGN_ID)" bin/build-app.sh --force
@@ -67,7 +64,7 @@ run: build
 
 # Build a self-contained .app bundle, sign it with the stable identity,
 # install to /Applications/bansho.app, ensure TCC grants, and launch it.
-install: .ensure-sign
+install: .deps .ensure-sign
 	@SIGN_ID="$(SIGN_ID)" bin/build-app.sh --dist
 	@pkill -f "$(APP_BUNDLE)/Contents/MacOS" 2>/dev/null || true
 	@rm -rf "$(INSTALLED)"
@@ -87,6 +84,7 @@ install: .ensure-sign
 	@if [ -f .build/screen-grant-needed ]; then rm .build/screen-grant-needed; \
 	  echo "Screen Recording reset: enable bansho in the pane that just opened (once)."; \
 	  open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"; fi
+	@./INSTALL.sh done
 
 uninstall:
 	@./UNINSTALL.sh

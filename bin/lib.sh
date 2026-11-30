@@ -60,47 +60,16 @@ ws_cmd_build() {
     exec "$WS_ROOT/bin/bansho.sh" window
 }
 
+# Stable signing identity so TCC grants survive rebuilds: Developer ID, else the first valid
+# codesigning identity in the keychain, else ad-hoc ("-", grants reset per build).
+# Nothing is created or named by us.
 ws_ensure_signing_identity() {
-    local KC="$HOME/Library/Keychains/login.keychain-db"
-    # Prefer a Developer ID Application cert if already present on this Mac.
-    local DEV_ID
-    DEV_ID="$(security find-identity -v -p codesigning 2>/dev/null \
-        | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')"
-    if [ -n "$DEV_ID" ]; then
-        SIGN_ID="$DEV_ID"
-    fi
-    _ws_valid() { security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$SIGN_ID\""; }
-    _ws_can_sign() {
-        local ff r
-        ff="$(mktemp)"; cp /bin/echo "$ff"
-        perl -e 'alarm 20; exec @ARGV' codesign --force --sign "$SIGN_ID" "$ff" >/dev/null 2>&1
-        r=$?; rm -f "$ff"; return $r
-    }
-
-    if ! _ws_valid; then
-        local T
-        T="$(mktemp -d)"
-        printf '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=%s\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' "$SIGN_ID" > "$T/c.cnf"
-        /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$T/c.cnf" -keyout "$T/k.pem" -out "$T/c.pem" 2>/dev/null \
-          && /usr/bin/openssl pkcs12 -export -inkey "$T/k.pem" -in "$T/c.pem" -out "$T/c.p12" -passout pass:ws \
-          && security import "$T/c.p12" -k "$KC" -P ws -T /usr/bin/codesign >/dev/null \
-          && security add-trusted-cert -r trustRoot -p codeSign -k "$KC" "$T/c.pem" \
-          || ws_die "could not create or trust '$SIGN_ID'"
-        rm -rf "$T"
-        _ws_valid || ws_die "'$SIGN_ID' still not valid — Keychain Access ▸ it ▸ Trust ▸ Code Signing: Always Trust"
-    fi
-
-    if ! _ws_can_sign; then
-        if ! [ -t 0 ]; then
-            ws_die "codesign can't access '$SIGN_ID' — run 'make' in a terminal to unlock the keychain"
-        fi
-        local PW rc
-        read -rs -p "  Login password (to unlock keychain for codesign): " PW; echo
-        { security unlock-keychain -p "$PW" "$KC" \
-          && security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PW" "$KC"; } >/dev/null 2>&1
-        rc=$?; unset PW
-        [ $rc = 0 ] && _ws_can_sign || ws_die "codesign still can't access '$SIGN_ID' (wrong password?) — fix it in Keychain Access"
-    fi
+    local ids
+    ids="$(security find-identity -v -p codesigning 2>/dev/null)"
+    SIGN_ID="$(printf '%s\n' "$ids" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')"
+    [ -n "$SIGN_ID" ] || SIGN_ID="$(printf '%s\n' "$ids" | grep '"' | head -1 | sed -E 's/.*"(.*)".*/\1/')"
+    SIGN_ID="${SIGN_ID:--}"
+    export SIGN_ID
 }
 
 # ws_tcc_db: print the TCC.db path of the real user (works under sudo).
@@ -187,7 +156,7 @@ ws_permissions_fix() {
 
     printf '\342\226\270 signing identity\n'
     ws_ensure_signing_identity
-    echo "  \342\234\224 '$SIGN_ID' usable"
+    echo "  \342\234\224 signing with '$SIGN_ID'"
 
     echo "\342\226\270 clearing stale Screen Recording grant"
     tccutil reset ScreenCapture "$BUNDLE_ID" >/dev/null 2>&1

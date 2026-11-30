@@ -35,7 +35,7 @@ PY_TGZ=$STATE/dl/cpython-3.12.15+20261003-aarch64-apple-darwin-install_only.tar.
 # Per-VM files: the default VM keeps the original paths.
 if [ "$VM" = ks-test ]; then VSTATE=$STATE; else VSTATE=$STATE/$VM; fi
 VM_APP=$VSTATE/bansho.app   # host-side build of the bundle for the VM
-SIGN_ID="kitchen-sink codesign"
+SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | grep "\"" | head -1 | sed -E "s/.*\"(.*)\".*/\1/")"; SIGN_ID="${SIGN_ID:--}"
 BUNDLE_ID=dev.danielbaker.bansho
 
 die() { printf 'ks-vm: %s\n' "$*" >&2; exit 1; }

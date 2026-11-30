@@ -78,8 +78,8 @@ make help                   # list all targets
 ```
 
 **Build — `Makefile` + `bin/build-app.sh`** (`make` ensures a stable signing
-identity — Developer ID Application if present, else auto-creates/trusts the
-local `bansho codesign` cert — strips xattrs, signs with
+identity — Developer ID Application if present, else the first valid
+keychain identity, else ad-hoc — strips xattrs, signs with
 `entitlements.plist`, ensures TCC grants, then relaunches via
 `bin/bansho.sh window`):
 `cargo build --release -p ws-rs -p ws-helpers` in `rust/` with

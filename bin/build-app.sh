@@ -169,15 +169,17 @@ xattr -cr "$APP" 2>/dev/null || true
 
 # Resolve the best available stable codesigning identity so TCC grants survive
 # rebuilds and fresh checkouts on another Mac:
-#   DEVELOPER_ID > Developer ID Application > SIGN_ID ("kitchen-sink codesign") > any valid cert.
+#   DEVELOPER_ID > Developer ID Application > first valid cert > ad-hoc.
 RESOLVED_SIGN="${DEVELOPER_ID:-}"
 if [ -z "$RESOLVED_SIGN" ]; then
     RESOLVED_SIGN="$(security find-identity -v -p codesigning 2>/dev/null \
         | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)".*/\1/')"
 fi
 if [ -z "$RESOLVED_SIGN" ]; then
-    RESOLVED_SIGN="${SIGN_ID:-kitchen-sink codesign}"
+    RESOLVED_SIGN="$(security find-identity -v -p codesigning 2>/dev/null \
+        | grep '"' | head -1 | sed -E 's/.*"(.*)".*/\1/')"
 fi
+RESOLVED_SIGN="${RESOLVED_SIGN:--}"
 
 if [ "$DIST" = 1 ] && [ -n "${DEVELOPER_ID:-}" ]; then
     for f in "$APP/Contents/Resources/helpers-bin/"*; do

@@ -46,28 +46,16 @@ Security ▸ Open Anyway. Uninstall:
 **There is ONE command.** From the repo root:
 
 ```
-./INSTALL.sh             install everything (direct, verbose)
-./INSTALL.sh uninstall   remove everything
-./INSTALL.sh help        show this
+make install     checks the Mac, installs brew deps, links configs, builds,
+                 signs, installs /Applications/bansho.app and launches it
 ```
 
-Not sure what to run? `./INSTALL.sh` — that's it.
+Re-run it after every `git pull`: it is idempotent and is also the update command
+(the app in /Applications is a built copy; pulling alone never changes it).
+Uninstall: `make uninstall`.
 
-### One script (self-cloning)
-
-Download just the script (or `curl -fsSL …/INSTALL.sh | bash`). If it is not
-running from a git checkout it asks where to put the app (default
-`~/bansho`), clones the repo, and continues the install from the
-clone:
-
-```bash
-bash INSTALL.sh
-```
-
-`INSTALL.sh` prints every step as it runs (checks your Mac, installs
-Homebrew/deps, installs configs, compiles the app, grants mic + speech
-permissions, starts borders, loads the jira poll agent, opens
-the app). Re-running it is safe. Uninstall: `./UNINSTALL.sh`.
+No checkout yet? `curl -fsSL …/INSTALL.sh | bash` clones the repo (default
+`~/.config/bansho`) and runs `make install` for you.
 
 Repo: `https://github.com/DanielBaker1994/dotfileApp.git`
 

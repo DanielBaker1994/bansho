@@ -107,7 +107,7 @@ mkdir -p .build/sandbox-app && rm -rf .build/sandbox-app/bansho.app
 cp -R bansho.app .build/sandbox-app/
 ( cd rust && CARGO_TARGET_DIR=../.build/rust-target cargo build --release -p ws-rs -p ws-helpers )
 cp .build/rust-target/release/bansho .build/sandbox-app/bansho.app/Contents/MacOS/bansho
-codesign --force --sign "kitchen-sink codesign" --identifier dev.danielbaker.bansho .build/sandbox-app/bansho.app
+codesign --force --sign - --identifier dev.danielbaker.bansho .build/sandbox-app/bansho.app
 KS_MCP_SANDBOX_NO_BUILD=1 KS_MCP_SANDBOX_APP=$PWD/.build/sandbox-app/bansho.app bin/ks-mcp-sandbox.sh start --gui
 export SBX_PID=$(lsof -t "$KS_SOCKET" | head -1)    # every ks-input call uses --pid $SBX_PID
 # stop: pkill -f '.build/sandbox-app/bansho.app' ; bin/ks-mcp-sandbox.sh stop
