@@ -26,7 +26,7 @@ owner() {
 
 # Tell the user which commands.toml files are read (stderr: stdout is parsed).
 report_overrides() {
-    printf 'setup-home: kitchen-sink checks and uses these settings files:\n' >&2
+    printf 'setup-home: bansho checks and uses these settings files:\n' >&2
     WS_COMMANDS_CONF="$WS_HOME/commands.toml" "$ROOT/bin/check-overrides.sh" | sed 's/^/  /' >&2
 }
 
@@ -157,10 +157,10 @@ cmd_stack() {
         export WS_LINK_ROOT="$WS_HOME"
         res="$ROOT"
         if [ -d "$res/helpers-bin" ]; then
-            mkdir -p "$HOME/.cache/kitchen-sink/helpers"
+            mkdir -p "$HOME/.cache/bansho/helpers"
             for f in "$res/helpers-bin/"*; do
-                cp -p "$f" "$HOME/.cache/kitchen-sink/helpers/" \
-                    && touch "$HOME/.cache/kitchen-sink/helpers/$(basename "$f")"
+                cp -p "$f" "$HOME/.cache/bansho/helpers/" \
+                    && touch "$HOME/.cache/bansho/helpers/$(basename "$f")"
             done
         fi
         ;;

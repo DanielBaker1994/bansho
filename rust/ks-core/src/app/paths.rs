@@ -1,4 +1,4 @@
-//! Port of the path constants at the top of `kitchen_sink.swift`
+//! Port of the path constants at the top of `bansho.swift`
 //! (`bundleParentDir` / `appBundlePath` / `isRepoBuild` / `homeDir` /
 //! `assetDir` / `userDir` / `commandsConfPath` / `popupTmpDir` and the
 //! socket + focus file names), plus the `JiraPaths` helper facade.
@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 
 pub const COMMANDS_CONF_NAME: &str = "commands.toml";
 pub const NOTES_SOCKET_NAME: &str = "ws-notes.sock";
-/// The quick agent's socket (`kitchen-sink quick`): Hyper+S / Hyper+X.
+/// The quick agent's socket (`bansho quick`): Hyper+S / Hyper+X.
 pub const QUICK_SOCKET_NAME: &str = "ks-quick.sock";
-pub const SWITCHER_WINDOW_NAME: &str = "kitchen-sink";
+pub const SWITCHER_WINDOW_NAME: &str = "bansho";
 
 /// `popupTmpDir()` — `$TMPDIR`, else `/tmp/`, always with a trailing slash.
 pub fn popup_tmp_dir(tmpdir: Option<&str>) -> String {
@@ -98,7 +98,7 @@ impl Paths {
             Some(h) if !h.is_empty() => h.to_string(),
             _ => {
                 let h = home.unwrap_or("");
-                format!("{h}/.config/kitchen-sink")
+                format!("{h}/.config/bansho")
             }
         };
 
@@ -321,7 +321,7 @@ mod tests {
         fs::create_dir_all(root.join("bin")).unwrap();
         fs::write(root.join("bin/build-app.sh"), "").unwrap();
 
-        let bin = root.join("kitchen-sink");
+        let bin = root.join("bansho");
         fs::write(&bin, "").unwrap();
         let p = Paths::resolve_at(bin.to_str().unwrap(), None, None, Some("/Users/x"));
 
@@ -337,10 +337,10 @@ mod tests {
     #[test]
     fn app_build_uses_bundle_resources_and_home() {
         let root = tmp("app");
-        let app = root.join("Kitchen Sink.app");
+        let app = root.join("Bansho.app");
         let macos = app.join("Contents/MacOS");
         fs::create_dir_all(&macos).unwrap();
-        let bin = macos.join("kitchen-sink");
+        let bin = macos.join("bansho");
         fs::write(&bin, "").unwrap();
 
         let p = Paths::resolve_at(
@@ -356,14 +356,14 @@ mod tests {
             p.asset_dir(),
             app.join("Contents/Resources").to_str().unwrap()
         );
-        assert_eq!(p.user_dir(), "/Users/x/.config/kitchen-sink");
-        assert_eq!(p.commands_conf_path(), "/Users/x/.config/kitchen-sink/commands.toml");
+        assert_eq!(p.user_dir(), "/Users/x/.config/bansho");
+        assert_eq!(p.commands_conf_path(), "/Users/x/.config/bansho/commands.toml");
     }
 
     #[test]
     fn ws_home_overrides_home_dir() {
         let root = tmp("home");
-        let bin = root.join("kitchen-sink");
+        let bin = root.join("bansho");
         fs::write(&bin, "").unwrap();
         let p = Paths::resolve_at(bin.to_str().unwrap(), Some("/custom/home"), None, Some("/Users/x"));
         assert_eq!(p.user_dir(), "/custom/home");
@@ -373,7 +373,7 @@ mod tests {
     fn partial_markers_are_not_repo_build() {
         let root = tmp("partial");
         fs::write(root.join(COMMANDS_CONF_NAME), "").unwrap();
-        let bin = root.join("kitchen-sink");
+        let bin = root.join("bansho");
         fs::write(&bin, "").unwrap();
         let p = Paths::resolve_at(bin.to_str().unwrap(), None, None, Some("/Users/x"));
         assert!(!p.is_repo_build());
@@ -388,7 +388,7 @@ mod tests {
         assert_eq!(popup_tmp_dir(Some("/var/x/")), "/var/x/");
 
         let root = tmp("sockets");
-        let bin = root.join("kitchen-sink");
+        let bin = root.join("bansho");
         fs::write(&bin, "").unwrap();
         let p = Paths::resolve_at(bin.to_str().unwrap(), None, Some("/var/x"), Some("/Users/x"));
         assert_eq!(p.notes_socket_path(), "/var/x/ws-notes.sock");

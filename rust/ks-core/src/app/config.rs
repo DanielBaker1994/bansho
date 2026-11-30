@@ -1,4 +1,4 @@
-//! Config layer ported from `kitchen_sink.swift` (the `[app]` settings, the
+//! Config layer ported from `bansho.swift` (the `[app]` settings, the
 //! per-`[section]` `CommandSpec`, and the commands.toml validation / write-back
 //! path). Colors are plain `f64` RGBA so this module stays AppKit-free.
 //!
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 // ---------------------------------------------------------------------------
-// Colors (`hexColor` / `parsePalette` from `kitchen_sink.swift`)
+// Colors (`hexColor` / `parsePalette` from `bansho.swift`)
 // ---------------------------------------------------------------------------
 
 pub use crate::ui::theme::Rgba;
@@ -235,7 +235,7 @@ impl Default for AppSettings {
             app_icon_name: "app_icon.png".to_string(),
             files_icon_name: String::new(),
             notes_socket_name: "ws-notes.sock".to_string(),
-            switcher_window_name: "kitchen-sink".to_string(),
+            switcher_window_name: "bansho".to_string(),
             hide_on_focus_loss: true,
             focus_loss_delay: 0.3,
             esc_close: 0,
@@ -1194,7 +1194,7 @@ pub fn validate_config_lines(lines: &[ConfigDecodedLine]) -> Vec<ConfigIssue> {
 // ---------------------------------------------------------------------------
 
 /// The config file path. `WS_COMMANDS_CONF` (set by `main.swift` for the python
-/// side) wins; else `$WS_HOME`, else `~/.config/kitchen-sink`.
+/// side) wins; else `$WS_HOME`, else `~/.config/bansho`.
 pub fn commands_conf_path() -> PathBuf {
     if let Ok(p) = std::env::var("WS_COMMANDS_CONF") {
         if !p.is_empty() {
@@ -1204,7 +1204,7 @@ pub fn commands_conf_path() -> PathBuf {
     let dir = std::env::var("WS_HOME")
         .ok()
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("{}/.config/kitchen-sink", home_dir()));
+        .unwrap_or_else(|| format!("{}/.config/bansho", home_dir()));
     PathBuf::from(dir).join("commands.toml")
 }
 
@@ -1217,7 +1217,7 @@ pub fn read_config_text_at(path: &Path) -> Option<String> {
 }
 
 /// The personal overrides file, kept outside the repo in a sibling folder
-/// (`~/.config/kitchen-sink-local/commands.toml` — `~/.config/kitchen-sink`
+/// (`~/.config/bansho-local/commands.toml` — `~/.config/bansho`
 /// is the repo itself; `WS_COMMANDS_OVERRIDE` moves it, an empty value turns
 /// it off). `bin/check-overrides.sh` (install / setup) reports the same path. Any key it sets wins over the same `[section]` key in
 /// the repo's commands.toml, which stays the full default/backup copy.
@@ -1232,7 +1232,7 @@ pub fn commands_override_path() -> Option<PathBuf> {
 /// THE folder for personal config: the commands.toml override, the Files
 /// pins, `jira/` (token + team) and `confluence/`. `$WS_CONFIG_DIR`, else
 /// `pylib/paths.json` `configDir` (the one place to change it), else
-/// `~/.config/kitchen-sink-local`.
+/// `~/.config/bansho-local`.
 pub fn config_dir() -> PathBuf {
     if let Ok(p) = std::env::var("WS_CONFIG_DIR") {
         if !p.is_empty() {
@@ -1245,7 +1245,7 @@ pub fn config_dir() -> PathBuf {
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("configDir").and_then(|s| s.as_str()).map(str::to_string));
-    let raw = from_json.unwrap_or_else(|| "~/.config/kitchen-sink-local".to_string());
+    let raw = from_json.unwrap_or_else(|| "~/.config/bansho-local".to_string());
     match raw.strip_prefix("~/") {
         Some(rest) => PathBuf::from(format!("{home}/{rest}")),
         None => PathBuf::from(raw),
@@ -1451,7 +1451,7 @@ pub fn ensure_override_file() -> Option<PathBuf> {
             let _ = std::fs::create_dir_all(dir);
         }
         let stub = format!(
-            "# Personal overrides for kitchen-sink (machine-local, not in the repo).\n\
+            "# Personal overrides for bansho (machine-local, not in the repo).\n\
              # Any [section] key set here wins over the same key in\n\
              # {}, which stays the full default/backup.\n\
              # Example — the Files sidebar's pinned folders:\n\
@@ -1650,7 +1650,7 @@ mod tests {
         assert_eq!(s.app_icon_name, "app_icon.png");
         assert_eq!(s.files_icon_name, "");
         assert_eq!(s.notes_socket_name, "ws-notes.sock");
-        assert_eq!(s.switcher_window_name, "kitchen-sink");
+        assert_eq!(s.switcher_window_name, "bansho");
         assert!(s.hide_on_focus_loss);
         assert_eq!(s.focus_loss_delay, 0.3);
         assert_eq!(s.esc_close, 0);

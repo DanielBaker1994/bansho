@@ -1,7 +1,7 @@
-//! The CLI client side of `main.swift`: everything a `kitchen-sink MODE …`
+//! The CLI client side of `main.swift`: everything a `bansho MODE …`
 //! invocation does *before* (or instead of) becoming the daemon — forward to a
 //! running daemon, print replies, hand cold hotkey starts to
-//! `bin/kitchen_sink.sh` so TCC attaches to the bundle, and the lock-retry
+//! `bin/bansho.sh` so TCC attaches to the bundle, and the lock-retry
 //! loop that keeps a second daemon from starting.
 
 use std::io::{Read, Write};
@@ -24,7 +24,7 @@ pub enum Outcome {
     Exit(i32),
     /// Become the daemon, applying `mode` once it is up (`openCommand`).
     Daemon { mode: Option<String>, lock: DaemonLock },
-    /// Become the quick agent (`kitchen-sink quick [show|screenshot]`), which
+    /// Become the quick agent (`bansho quick [show|screenshot]`), which
     /// owns Hyper+S / Hyper+X on its own socket and lock.
     Quick { action: crate::app::quick::StartAction, lock: DaemonLock },
 }
@@ -71,11 +71,11 @@ fn connect_bounded(sock: &str) -> std::io::Result<UnixStream> {
 }
 
 fn not_running() -> i32 {
-    eprintln!("kitchen-sink is not running");
+    eprintln!("bansho is not running");
     1
 }
 
-/// Hand a cold start to `bin/kitchen_sink.sh MODE` (LaunchServices `open`, so
+/// Hand a cold start to `bin/bansho.sh MODE` (LaunchServices `open`, so
 /// TCC attaches to the bundle) unless launchd started us. Returns only when it
 /// cannot exec.
 fn exec_launcher(paths: &Paths, mode: &str) {
@@ -84,7 +84,7 @@ fn exec_launcher(paths: &Paths, mode: &str) {
         if unsafe { libc::getppid() } == 1 {
             return;
         }
-        let script = format!("{}/bin/kitchen_sink.sh", paths.asset_dir());
+        let script = format!("{}/bin/bansho.sh", paths.asset_dir());
         if is_executable(&script) {
             use std::os::unix::process::CommandExt;
             let _ = std::process::Command::new(&script).arg(mode).exec();
@@ -108,7 +108,7 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
     let mut open_command: Option<String> = None;
     match arg1 {
         // Hyper+S: the quick agent owns the palette. No agent = exit 1, and
-        // `bin/kitchen_sink.sh` cold-starts it (`quick show`).
+        // `bin/bansho.sh` cold-starts it (`quick show`).
         Some("toggle") | Some("quick-toggle") => {
             return Outcome::Exit(if send_launch_message(&paths.quick_socket_path(), "toggle") { 0 } else { 1 });
         }
@@ -156,7 +156,7 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
         Some("jira-poll") => {
             let action = args.get(2).map(String::as_str).unwrap_or("toggle");
             if !["on", "off", "toggle", "setup", "dashboard"].contains(&action) {
-                eprintln!("usage: kitchen-sink jira-poll on|off|toggle|setup|dashboard");
+                eprintln!("usage: bansho jira-poll on|off|toggle|setup|dashboard");
                 return Outcome::Exit(2);
             }
             let msg = match action {
@@ -172,7 +172,7 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
             };
             let reply = String::from_utf8_lossy(&data).trim().to_string();
             if reply.is_empty() {
-                eprintln!("the running kitchen-sink is too old for '{verb}': restart it once");
+                eprintln!("the running bansho is too old for '{verb}': restart it once");
                 return Outcome::Exit(1);
             }
             println!("{reply}");
@@ -189,7 +189,7 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
             let parsed = match ShotArgs::parse(&words) {
                 Ok(a) => a,
                 Err(p) => {
-                    eprintln!("kitchen-sink {verb}: {}", p.message);
+                    eprintln!("bansho {verb}: {}", p.message);
                     return Outcome::Exit(2);
                 }
             };
@@ -218,7 +218,7 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
                 return Outcome::Exit(0);
             }
             if verb == "quick-screenshot" {
-                // No agent: exit 1. `bin/kitchen_sink.sh screenshot` (which
+                // No agent: exit 1. `bin/bansho.sh screenshot` (which
                 // calls this) cold-starts it; exec'ing the launcher from here
                 // would loop.
                 return Outcome::Exit(1);
@@ -263,13 +263,13 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
             std::thread::sleep(Duration::from_millis(25));
         }
         if Instant::now() >= deadline {
-            eprintln!("kitchen-sink: another daemon holds the lock but does not answer — not starting a second one");
+            eprintln!("bansho: another daemon holds the lock but does not answer — not starting a second one");
             return Outcome::Exit(1);
         }
     }
 }
 
-/// `kitchen-sink pane-shot [ARGS]` (`-` reads the ANSI from stdin), sent to
+/// `bansho pane-shot [ARGS]` (`-` reads the ANSI from stdin), sent to
 /// the first of `socks` that answers.
 fn pane_shot(socks: &[String], rest: &[String]) -> i32 {
     let mut words: Vec<String> = rest.to_vec();
@@ -291,7 +291,7 @@ fn pane_shot(socks: &[String], rest: &[String]) -> i32 {
             }
         }
         Err(p) => {
-            eprintln!("kitchen-sink pane-shot: {}", p.message);
+            eprintln!("bansho pane-shot: {}", p.message);
             return 2;
         }
     }
@@ -306,7 +306,7 @@ fn pane_shot(socks: &[String], rest: &[String]) -> i32 {
     let line = String::from_utf8_lossy(&data).trim().to_string();
     if line.is_empty() || line.starts_with("error: ") {
         let why = if line.is_empty() { "no answer" } else { &line[7..] };
-        eprintln!("kitchen-sink pane-shot: {why}");
+        eprintln!("bansho pane-shot: {why}");
         return 1;
     }
     println!("{line}");

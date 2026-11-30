@@ -2,11 +2,11 @@
 name = "ws-rs"
 version = "0.1.0"
 edition = "2021"
-description = "kitchen-sink, ported from Swift/AppKit to Rust via objc2"
+description = "bansho, ported from Swift/AppKit to Rust via objc2"
 license = "MIT"
 
 [[bin]]
-name = "kitchen-sink"
+name = "bansho"
 path = "src/main.rs"
 
 # Portable dependencies (build on every target).

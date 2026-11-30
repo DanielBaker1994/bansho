@@ -1,6 +1,6 @@
 //! Theme / color model, ported from `PopupWindow.swift` (`PopupColors`,
 //! `PopupPalette`, `PopupTone`, `ButtonStyle` color helpers, `HeaderStyle`,
-//! `PopupThemeDefaults`) and `kitchen_sink.swift` (`THEME` / `BAR` /
+//! `PopupThemeDefaults`) and `bansho.swift` (`THEME` / `BAR` /
 //! `GROUP_BG` / `TEXT` / `DIM`, `hexColor` / `hexString`, `ThemePreset`).
 //!
 //! The token model is plain `f64` RGBA so it stays testable without AppKit;
@@ -91,7 +91,7 @@ impl Rgba {
     }
 }
 
-/// `hexColor(_:)` (parse) / `hexString(_:)` (format) from `kitchen_sink.swift`.
+/// `hexColor(_:)` (parse) / `hexString(_:)` (format) from `bansho.swift`.
 pub struct HexColor;
 
 impl HexColor {
@@ -661,7 +661,7 @@ pub fn set_current_header_style(style: HeaderStyle) {
     CURRENT_HEADER_STYLE.store(i as u8, Ordering::Relaxed);
 }
 
-/// `ThemePreset` from `kitchen_sink.swift`.
+/// `ThemePreset` from `bansho.swift`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemePreset {
     pub name: String,

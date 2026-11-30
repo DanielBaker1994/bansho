@@ -1,4 +1,4 @@
-# Bansho (kitchen-sink)
+# Bansho (bansho)
 
 A macOS app: a Hyper+S command palette and Hyper+X screenshots, plus files / Jira / Confluence / AI views,
 with a borders focused-window outline. Native AppKit app written in Rust
@@ -26,19 +26,19 @@ doubt, the code is truth.
 
 ### The app (disk image)
 
-Open `kitchen-sink-<version>.dmg`, drag the app to **Applications**,
+Open `bansho-<version>.dmg`, drag the app to **Applications**,
 open it. The first run shows **Setup & Health Check**: what this Mac has and
 what is missing (no Apple on-device model → the AI view is off, everything
 else works). Files, Jira, Confluence and AI work straight away; the
 Window borders (borders — Homebrew) are one optional button in that window; the Hyper hotkeys come with the app. Your settings live in
-`~/.config/kitchen-sink` (`commands.toml`, `rules/`, `config/`);
+`~/.config/bansho` (`commands.toml`, `rules/`, `config/`);
 updating = dragging the new app over the old one.
 
 Build the image: `make dmg` (→ `.build/dist/`). With `DEVELOPER_ID` +
 `NOTARY_PROFILE` set in `install.conf` it is signed and notarized; without
 them it is self-signed and other Macs need System Settings ▸ Privacy &
 Security ▸ Open Anyway. Uninstall:
-`/Applications/kitchen-sink.app/Contents/Resources/UNINSTALL.sh`.
+`/Applications/bansho.app/Contents/Resources/UNINSTALL.sh`.
 
 ### From source
 
@@ -57,7 +57,7 @@ Not sure what to run? `./INSTALL.sh` — that's it.
 
 Download just the script (or `curl -fsSL …/INSTALL.sh | bash`). If it is not
 running from a git checkout it asks where to put the app (default
-`~/kitchen-sink`), clones the repo, and continues the install from the
+`~/bansho`), clones the repo, and continues the install from the
 clone:
 
 ```bash
@@ -101,15 +101,15 @@ make dmg                    # build the distributable disk image
 
 `bin/fake-confluence.sh` starts/stops the fake Confluence fixture.
 
-- `rust/ws-rs` — the app (`kitchen-sink` binary): `app/` host, socket, CLI
+- `rust/ws-rs` — the app (`bansho` binary): `app/` host, socket, CLI
   client, config, Python helper client; `ui/` popup framework + shared
   window; `views/` files, jira, confluence, AI, screenshot, …;
   `engines/` pure logic; `panes/` pane focus + vim keys
 - `rust/ws-helpers` — the notify AX helper (`dock_badges`)
-- `bin/build-app.sh` — `cargo build` → the signed `kitchen-sink.app`
+- `bin/build-app.sh` — `cargo build` → the signed `bansho.app`
 - `commands.toml` — every user-facing string + window definition (the app is
   config-driven; new windows need no code)
-- `bin/kitchen_sink.sh` — hotkey launcher (pings the daemon, launches via
+- `bin/bansho.sh` — hotkey launcher (pings the daemon, launches via
   LaunchServices so mic/speech TCC grants attach to the app bundle)
 - `bin/grant-permissions.sh` — writes the mic + speech TCC grants
 - `jira/` — python poller (stdlib only): `jira_api.py` (API client, JQL
@@ -121,7 +121,7 @@ make dmg                    # build the distributable disk image
 
 ### Headless control + MCP
 
-`kitchen-sink headless` runs the daemon with no window, menu or Dock presence
+`bansho headless` runs the daemon with no window, menu or Dock presence
 (socket-only), and `bin/ks-mcp-sandbox.sh` runs one against an isolated
 `TMPDIR`/`WS_HOME` under `.build/mcp-sandbox`:
 
@@ -141,22 +141,22 @@ read-only, the sandbox entry is disabled until wanted.
 
 | What | Where |
 | --- | --- |
-| On/off switch | `commands.toml [jira] enabled` (menu **Enable Jira** / **Disable Jira**; `poll-when-disabled = true` keeps the poller running while disabled; or `bin/kitchen_sink.sh jira-poll on\|off\|toggle\|setup`) |
-| Credentials + **poll jobs** (schedules) | `~/.config/kitchen-sink-local/jira/config.json` → `endpoints` (chmod 600; edited by the **Jira Config** window) |
-| Team schema (custom fields, JQL templates, …) | `~/.config/kitchen-sink-local/jira/team.json` (optional; example `jira/team.example.json`) |
+| On/off switch | `commands.toml [jira] enabled` (menu **Enable Jira** / **Disable Jira**; `poll-when-disabled = true` keeps the poller running while disabled; or `bin/bansho.sh jira-poll on\|off\|toggle\|setup`) |
+| Credentials + **poll jobs** (schedules) | `~/.config/bansho-local/jira/config.json` → `endpoints` (chmod 600; edited by the **Jira Config** window) |
+| Team schema (custom fields, JQL templates, …) | `~/.config/bansho-local/jira/team.json` (optional; example `jira/team.example.json`) |
 | Live state (last/next run, errors, lock) | `~/.cache/jira/status.json` · `jira/jira_status.py` · `jira-doctor.sh` |
 | Logs (poll summary, debug, every HTTP request) | `logs/YYYY_MM_DD/jira-{poll,debug}.log` · `logs/YYYY_MM_DD/jira-curl.log` (chmod 600 — contains the basic-auth token) · `bin/ws-logs` |
-| Window data | `~/.cache/kitchen-sink/jira_json/<endpoint file>.json` |
+| Window data | `~/.cache/bansho/jira_json/<endpoint file>.json` |
 
 ### Where the poll jobs (and their JSON files) come from
 
 Every tab in the Jira window is a JSON file written by one **poll job**, and
-every poll job is one entry of `endpoints` in `~/.config/kitchen-sink-local/jira/config.json`:
+every poll job is one entry of `endpoints` in `~/.config/bansho-local/jira/config.json`:
 
 ```jsonc
 {
   "site": "https://you.atlassian.net", "email": "…", "token": "…",
-  "outDir": "~/.cache/kitchen-sink/jira_json",
+  "outDir": "~/.cache/bansho/jira_json",
   "endpoints": [
     {"name": "all",      "type": "issues",   "projects": "*",     "window": "10m", "file": "all.json"},
     {"name": "KAN",      "type": "issues",   "projects": ["KAN"], "window": "30m", "file": "KAN.json"},
@@ -173,7 +173,7 @@ every poll job is one entry of `endpoints` in `~/.config/kitchen-sink-local/jira
   its `columns`.
 - **Who creates them:** `jira/jira_config.py`. A fresh config gets the
   defaults (`all`, `releases`, `directory` — `DEFAULT_ENDPOINTS`). Configs
-  migrated from the old env-style `~/.config/kitchen-sink-local/jira/config` got one extra job
+  migrated from the old env-style `~/.config/bansho-local/jira/config` got one extra job
   per project (`KAN`, `SAM1`, …). After that the file is yours: add / edit /
   delete jobs in **Jira Config** (each job page shows *Defined in
   `config.json › endpoints › NAME`* and an **Open config.json** button), or

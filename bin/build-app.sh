@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-app.sh — build the kitchen-sink .app from the Rust workspace (rust/).
+# build-app.sh — build the bansho .app from the Rust workspace (rust/).
 #
 #   build-app.sh            build if stale, else exit 0
 #   build-app.sh --force    always rebuild
@@ -7,7 +7,7 @@
 #   build-app.sh --dist     self-contained bundle in .build/dist (resources,
 #                           commands.default.toml, AX helpers)
 #
-# The app is the `kitchen-sink` binary of rust/ws-rs.
+# The app is the `bansho` binary of rust/ws-rs.
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$DIR/.." && pwd)"
@@ -37,7 +37,7 @@ announce_logs() {
         "$HOME/.cache/jira/poll.log" "$HOME/.cache/jira/debug.log" "$HOME/.cache/jira/debug.log."{1,2,3,4,5} \
         "$HOME/.cache/jira/curl.log" "$HOME/.cache/confluence/debug.log" \
         "$HOME/.cache/confluence/debug.log."{1,2,3,4,5} "$HOME/.cache/confluence/curl.log" \
-        "$HOME/.cache/notifications/poll.log" "$HOME/.cache/kitchen-sink/settings-hub.log" \
+        "$HOME/.cache/notifications/poll.log" "$HOME/.cache/bansho/settings-hub.log" \
         "/tmp/ws-debug.log" "$TMP/ws-launch.log" "/tmp/jira-poll.out.log" "/tmp/jira-poll.err.log"; do
         [[ -f "$f" ]] && rm -f "$f"
     done

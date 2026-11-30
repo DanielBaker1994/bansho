@@ -1,4 +1,4 @@
-//! `wsLog` (kitchen_sink.swift) — the app's own log sink.
+//! `wsLog` (bansho.swift) — the app's own log sink.
 //!
 //! The Swift original teed every log line to stderr AND a file
 //! (`appendToFile(debugLogPath, …)`, `debugLogPath = "/tmp/ws-debug.log"`).
@@ -8,7 +8,7 @@
 //! (`WS_LOG_DIR` aware), the same place pylib/log_hub.py writes.
 //!
 //! Behaviour, matching Swift: every line goes to stderr *and* the file. stderr
-//! is still what `log stream --predicate 'process == "kitchen-sink"'` shows.
+//! is still what `log stream --predicate 'process == "bansho"'` shows.
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;

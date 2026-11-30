@@ -3,7 +3,7 @@
 **Audience:** the orchestrator, an agent that plans a test run, dispatches cheap DeepSeek workers,
 triages what they report and writes the result. Paste the **VERBATIM** blocks into briefs unchanged.
 
-**Goal:** find real bugs in kitchen-sink's features (Files, Jira, Confluence, AI, palette tools,
+**Goal:** find real bugs in bansho's features (Files, Jira, Confluence, AI, palette tools,
 screenshot, keys) at low token cost. Hardening the MCP bridge or the socket is **not** the goal (waves
 1–3 found almost no app bugs there). Swift parity is not a goal. The Notes, Compare and terminal views
 are gone; flows in `Tests/app_flows.json` that still mention them are stale (see §6).
@@ -103,14 +103,14 @@ export SBX_HOME=$(bin/ks-mcp-sandbox.sh home)    # /tmp/ksb-<hash> -> $KS_MCP_SA
 bin/ks-mcp-sandbox.sh stop             # always, at the end
 
 # GUI against code newer than the installed app (VM only unless the owner says otherwise):
-mkdir -p .build/sandbox-app && rm -rf .build/sandbox-app/kitchen-sink.app
-cp -R kitchen-sink.app .build/sandbox-app/
+mkdir -p .build/sandbox-app && rm -rf .build/sandbox-app/bansho.app
+cp -R bansho.app .build/sandbox-app/
 ( cd rust && CARGO_TARGET_DIR=../.build/rust-target cargo build --release -p ws-rs -p ws-helpers )
-cp .build/rust-target/release/kitchen-sink .build/sandbox-app/kitchen-sink.app/Contents/MacOS/kitchen-sink
-codesign --force --sign "kitchen-sink codesign" --identifier dev.danielbaker.kitchen-sink .build/sandbox-app/kitchen-sink.app
-KS_MCP_SANDBOX_NO_BUILD=1 KS_MCP_SANDBOX_APP=$PWD/.build/sandbox-app/kitchen-sink.app bin/ks-mcp-sandbox.sh start --gui
+cp .build/rust-target/release/bansho .build/sandbox-app/bansho.app/Contents/MacOS/bansho
+codesign --force --sign "kitchen-sink codesign" --identifier dev.danielbaker.bansho .build/sandbox-app/bansho.app
+KS_MCP_SANDBOX_NO_BUILD=1 KS_MCP_SANDBOX_APP=$PWD/.build/sandbox-app/bansho.app bin/ks-mcp-sandbox.sh start --gui
 export SBX_PID=$(lsof -t "$KS_SOCKET" | head -1)    # every ks-input call uses --pid $SBX_PID
-# stop: pkill -f '.build/sandbox-app/kitchen-sink.app' ; bin/ks-mcp-sandbox.sh stop
+# stop: pkill -f '.build/sandbox-app/bansho.app' ; bin/ks-mcp-sandbox.sh stop
 
 # Socket: state + start states. A do: reply is the new state or {"error": …}; requests > 2048 bytes refused.
 ks() { printf '%s\n' "$1" | nc -U -w3 "$KS_SOCKET"; }
@@ -137,7 +137,7 @@ bin/ks-ocr "$OUT/shots/step-07.png" --absent 'error'       # exit 0 absent / 1 p
 
 # Logs and crashes (end of every case):
 grep -E 'panicked|already borrowed|ERROR' "$KS_MCP_SANDBOX/daemon.log" "$SBX_HOME"/logs/*/daemon.log 2>/dev/null
-ls -t ~/Library/Logs/DiagnosticReports/ | grep -i kitchen-sink | head -3
+ls -t ~/Library/Logs/DiagnosticReports/ | grep -i bansho | head -3
 ks 'state' >/dev/null || echo HANG-OR-DEAD
 
 # Flow runner (T0, no LLM). It owns the GUI sandbox, gives each flow a fresh app, decides state/disk/log/OCR
@@ -178,7 +178,7 @@ replay a finding 3 times, then minimise the trail.
 **Brief header (VERBATIM)**
 
 ```text
-You are a test worker for the kitchen-sink macOS app. You run tests and report. You do NOT fix anything.
+You are a test worker for the bansho macOS app. You run tests and report. You do NOT fix anything.
 
 HARD RULES
 - Never edit files outside $OUT. Never edit app source, never git commit, never run make, never pkill,

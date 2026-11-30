@@ -1,7 +1,7 @@
 // ks_input.swift — post real keyboard/mouse events to one named application.
 //
 // Built by bin/ks-input (swiftc -O) and used by the UI test scripts to drive
-// kitchen-sink the way a person does. Everything that SENDS input requires
+// bansho the way a person does. Everything that SENDS input requires
 // `--pid P` and refuses (exit 3) unless P is the frontmost application at the
 // moment of *each* event — so a stray run can never type into whatever the
 // owner happens to be using. There is no flag that bypasses the check.

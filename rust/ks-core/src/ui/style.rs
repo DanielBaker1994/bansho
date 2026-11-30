@@ -1,6 +1,6 @@
 //! Shared drawing primitives — the ports of Swift's `ButtonStyle`,
 //! `CapsuleStyle`, `popupDrawImage`, `ButtonStyle.symbol`, `glyphIcon` and
-//! `fileIconTile` (PopupWindow.swift / kitchen_sink.swift). Every themed
+//! `fileIconTile` (PopupWindow.swift / bansho.swift). Every themed
 //! surface (header chrome, sidebars, toolbars, rows) draws through these so
 //! the look stays one system. All drawing helpers assume a flipped view and a
 //! current graphics context (call them from `drawRect:`).

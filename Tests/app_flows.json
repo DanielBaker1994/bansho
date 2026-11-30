@@ -1,6 +1,6 @@
 {
   "schema": {
-    "note": "Feature-flow oracle table for driving the REAL kitchen-sink GUI app (Rust port) with real keyboard/mouse input via bin/ks-input. Every `sources` entry is file:line in this repo. Placeholders: `$HOME` expands to the sandbox HOME ($SANDBOX/home), so `~/notes` etc. resolve inside the sandbox. See TESTING.md §3 for the runner contract (fixtures, input kinds, oracle kinds).",
+    "note": "Feature-flow oracle table for driving the REAL bansho GUI app (Rust port) with real keyboard/mouse input via bin/ks-input. Every `sources` entry is file:line in this repo. Placeholders: `$HOME` expands to the sandbox HOME ($SANDBOX/home), so `~/notes` etc. resolve inside the sandbox. See TESTING.md §3 for the runner contract (fixtures, input kinds, oracle kinds).",
     "input_kinds": [
       "key SPEC  — one key chord/sequence, e.g. `cmd+k`, `ctrl+b w`, `ctrl+tab`, `cmd+shift+.`",
       "type TEXT — type literal text into the focused field/editor (KS-Input must not interpret it)",
@@ -74,7 +74,7 @@
     {
       "id": "f-jira-cache",
       "kind": "dir",
-      "path": ".cache/kitchen-sink/jira_json",
+      "path": ".cache/bansho/jira_json",
       "why": "`[jira] sources` (commands.toml:273); the offline Jira list reads every *.json/*.tsv here."
     },
     {
@@ -529,7 +529,7 @@
       ],
       "oracles": [
         {"kind": "state", "path": "tools.health-checks.shown", "equals": true, "after": "open"},
-        {"kind": "visual", "after": "open", "expect": "a Health Checks panel is visible (it may still be running ~/.config/kitchen-sink/jira/jira-doctor.sh)", "ocr_find": ["copy output"]},
+        {"kind": "visual", "after": "open", "expect": "a Health Checks panel is visible (it may still be running ~/.config/bansho/jira/jira-doctor.sh)", "ocr_find": ["copy output"]},
         {"kind": "log", "none_of": ["panic", "ERROR"]}
       ],
       "teardown": ["do:tool-close:health-checks"]
@@ -643,7 +643,7 @@
       "oracles": [
         {"kind": "state", "path": "view", "equals": "jira", "after": "open"},
         {"kind": "state", "path": "views.jira.shown", "equals": true, "after": "open"},
-        {"kind": "independent", "describe": "No network touched: the list reads local files from [jira] sources (~/.cache/kitchen-sink/jira_json, commands.toml:273). The live Jira row state is NOT exposed over the socket (views.jira is placeholder-only), so row contents need a visual check."},
+        {"kind": "independent", "describe": "No network touched: the list reads local files from [jira] sources (~/.cache/bansho/jira_json, commands.toml:273). The live Jira row state is NOT exposed over the socket (views.jira is placeholder-only), so row contents need a visual check."},
         {"kind": "log", "none_of": ["panic", "ERROR"]}
       ],
       "teardown": ["do:hide"]

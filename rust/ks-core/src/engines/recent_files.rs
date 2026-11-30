@@ -557,7 +557,7 @@ fn keep(home: &str, everywhere: bool, excludes: &[String], p: &str) -> bool {
             || top.starts_with("claude")
             || top.starts_with("tmp")
             || top.starts_with("ws-")
-            || top.starts_with("kitchen-sink")
+            || top.starts_with("bansho")
             || top.starts_with("jira-poll")
         {
             return false;

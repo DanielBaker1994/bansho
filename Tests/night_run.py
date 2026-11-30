@@ -113,7 +113,7 @@ AUTHOR_AREAS = {
     "shell": "the shared window and its surfaces: Ctrl+B W switcher, Ctrl+Tab view cycling, Cmd+0, the palette tools (Pretty Print, Text to Table, Create File, Health Checks, Find Recent Files), paths shelf, esc-hides, header styles, config reload, Cmd+W",
 }
 
-AUTHOR_BRIEF = """TASK: write NEW feature test flows for the kitchen-sink app: {area}.
+AUTHOR_BRIEF = """TASK: write NEW feature test flows for the bansho app: {area}.
 Repo: {root}. Read: TESTING.md "Flow schema" (runner contract), Tests/app_flows.json (schema + the 45
 existing flows; do not duplicate them), TESTING.md §3.0/§3.7b, PRODUCT.md, commands.toml shortcut rows,
 and the source files named above.
@@ -144,7 +144,7 @@ pass/fail in the VM, suspected bugs.
 """ + COMMON_RULES
 
 HUNT_BRIEFS = {
-    "h-cfg": """TASK: hunt crashes/bad handling of broken config in kitchen-sink, headless (nothing on screen).
+    "h-cfg": """TASK: hunt crashes/bad handling of broken config in bansho, headless (nothing on screen).
 Start a headless sandbox: export KS_MCP_SANDBOX={root}/.build/hl-cfg; bin/ks-mcp-sandbox.sh start;
 KS_SOCKET=$(bin/ks-mcp-sandbox.sh sock); the config is $KS_MCP_SANDBOX/home/commands.toml.
 For each of at least 30 mutations (keep a pristine copy; restore it between cases): missing section,
@@ -158,7 +158,7 @@ A crash, hang or silent half-applied state is a finding.
 OUTPUT: {out}/findings.jsonl (id, sev, title, mutation (exact text or a sed/python recipe), expected,
 actual, repeat k/3) and {out}/summary.md. Stop the sandbox at the end.
 """,
-    "h-walk": """TASK: random-walk the kitchen-sink socket state machine, headless (nothing on screen).
+    "h-walk": """TASK: random-walk the bansho socket state machine, headless (nothing on screen).
 Start: export KS_MCP_SANDBOX={root}/.build/hl-walk; bin/ks-mcp-sandbox.sh start; KS_SOCKET=$(bin/ks-mcp-sandbox.sh sock).
 Write a Python script ({out}/walk.py) that, for seeds 1..20, sends 300 random `do:` verbs drawn from the
 happy and bad cases in Tests/mcp_verbs.json (plus random arguments: empty, unicode, 1500-char strings,
@@ -184,7 +184,7 @@ UX_TASKS = {
                      "switch between views without the mouse; find and run a palette tool; close everything with the keyboard",
 }
 
-UX_TASK_BRIEF = """TASK: usability walkthrough of the kitchen-sink app as a NEW USER: {area}.
+UX_TASK_BRIEF = """TASK: usability walkthrough of the bansho app as a NEW USER: {area}.
 Pick 6 everyday tasks. For each, decide the steps the way a new user would: ONLY from what a user can see
 or read: commands.toml (shortcut rows and palette command titles), README.md, PRODUCT.md, the in-app
 shortcut cards/menus (their text lives in commands.toml). Do NOT read rust/ to choose your steps.
@@ -205,7 +205,7 @@ OUTPUT (the ONLY files you write): {out}/flows.json = {{"fixtures": [...], "flow
 U3 = annoyance),"task","tried","happened","would_help","evidence":"<file:line or VM result>"}}.
 """ + COMMON_RULES + "Exception to the 'never opinion' rule: friction notes are judgement, but each needs evidence.\n"
 
-UX_KEYS_BRIEF = """TASK: keyboard consistency audit of kitchen-sink, read-only (no app, no VM).
+UX_KEYS_BRIEF = """TASK: keyboard consistency audit of bansho, read-only (no app, no VM).
 For these keys: Esc, Return, Tab, Shift+Tab, Cmd+W, Cmd+Z, Cmd+Shift+Z, Cmd+F, Cmd+L, Cmd+N, Cmd+S, Cmd+C,
 Cmd+V, Cmd+A, Cmd+[, Cmd+], Backspace, Space, j/k, Up/Down, F2, Cmd+R, Cmd+0, Cmd+=/Cmd+- — find what each does
 in each surface: files (list, filter field), jira, palette, view switcher, paths shelf, terminal/browser drawers, config/
@@ -331,7 +331,7 @@ def phase_run() -> dict:
 
 # ---------------------------------------------------------------- phase: triage
 
-TRIAGE_BRIEF = """TASK: a new kitchen-sink test flow FAILS in the test VM. Decide why. You change no repo file.
+TRIAGE_BRIEF = """TASK: a new bansho test flow FAILS in the test VM. Decide why. You change no repo file.
 Flow (JSON): {flow}
 Runner result: {result}
 Is the flow's expectation wrong (it misreads the app's code/docs), or does the app misbehave?
@@ -432,7 +432,7 @@ def open_bugs(max_leads: int = 4, max_total: int = 8) -> list[dict]:
     return bugs[:max_total]
 
 
-FIX_BRIEF = """TASK: fix one bug in the kitchen-sink app (Rust, rust/ws-rs). Smallest correct change.
+FIX_BRIEF = """TASK: fix one bug in the bansho app (Rust, rust/ws-rs). Smallest correct change.
 Bug {bid}: {title}
 {flow_line}{lead_line}
 Repo {root}. Read AGENTS.md (build/test, gotchas) and rule.md first.

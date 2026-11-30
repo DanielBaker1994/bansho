@@ -25,14 +25,14 @@ ai-icon = ""
 files-icon = ""
 
 notes-socket = "ws-notes.sock"
-switcher-name = "kitchen-sink"
+switcher-name = "bansho"
 
 palette-first = "paths, filefast, text-table, prettyprint"
 # The Hyper+S palette: these commands, in this order. Empty = every in-palette command.
-palette = "paths, filefast, text-table, prettyprint, pane-shot, find-window"
+palette = "paths, filefast, text-table, prettyprint, find-window"
 # System-wide hotkeys the quick agent registers itself (no window manager or
 # shell in the path). hyper = cmd+ctrl+opt+shift; e.g. "hyper+s", "cmd+shift+f5".
-# Empty = that hotkey off. Read at agent start (`kitchen-sink quick-quit` applies a change).
+# Empty = that hotkey off. Read at agent start (`bansho quick-quit` applies a change).
 quick-hotkey-palette = "hyper+s"
 quick-hotkey-screenshot = "hyper+x"
 quick-hotkey-settings = "hyper+/"
@@ -130,7 +130,7 @@ label = "Find Window PID"
 icon = "scope"
 # seconds to wait after picking it (point the mouse at the stray window, or focus it), then run script; decimals ok
 delay = 2
-script = "~/.config/kitchen-sink/bin/winwatch.sh --pids2"
+script = "~/.config/bansho/bin/winwatch.sh --pids2"
 # seconds the kill dialog stays up before giving up
 dialog-seconds = 30
 aliases = "pid, window pid, stray window"
@@ -143,7 +143,7 @@ width = 640
 
 history = 30
 # Every Hyper+X capture is kept here (Recents); pinned as "Screenshots" in Files.
-history-dir = "~/.cache/kitchen-sink/screenshots"
+history-dir = "~/.cache/bansho/screenshots"
 enabled = true
 in-palette = false
 label = "Screenshot"
@@ -265,7 +265,7 @@ help-text-mode = "Back to screenshot mode"
 
 [pane-shot]
 # The focused herdr terminal pane as a picture (its scrollback, not just what
-# is on screen). Hyper+S ▸ Pane Shot, or `kitchen-sink pane-shot`; works
+# is on screen). `bansho pane-shot` from a shell; works
 # without the main app.
 enabled = true
 type = "shell"
@@ -333,7 +333,7 @@ highlight-color = "44415A"
 accent-color = "EA9A97"
 palette = "C4A7E7, 9CCFD8, F6C177, EB6F92, 3E8FB0"
 
-sources = "~/.cache/kitchen-sink/jira_json"
+sources = "~/.cache/bansho/jira_json"
 
 my-work = true
 
@@ -401,7 +401,7 @@ fm-bin = "/usr/bin/fm"
 pandoc-bin = "/opt/homebrew/bin/pandoc"
 
 context-tokens = 4096
-rules-dir = "~/.config/kitchen-sink/rules"
+rules-dir = "~/.config/bansho/rules"
 
 split = 0.5
 
@@ -418,7 +418,7 @@ accent-color = "719CD6"
 palette = "9D79D6, 81B29A, DBC074, C94F6D, 63CDCF"
 
 [icons]
-kitchen-sink = "*:app"
+bansho = "*:app"
 
 [shortcuts]
 "all: Hyper+S" = "palette: Find Recent Files, Create File, Text to Table, Pretty Print, then your workspaces + apps (one list)"
@@ -592,7 +592,7 @@ type = "output"
 panel = true
 title = ""
 icon = "heart"
-script = "~/.config/kitchen-sink/jira/jira-doctor.sh"
+script = "~/.config/bansho/jira/jira-doctor.sh"
 width = 800
 height = 640
 font = "SF Mono"
@@ -697,7 +697,7 @@ imessage-app = "com.apple.MobileSMS"
 imessage-tag = "MESSAGES"
 
 [setup]
-title = "kitchen-sink — Setup & Health Check"
+title = "bansho — Setup & Health Check"
 intro = ""
 width = 640
 height = 620

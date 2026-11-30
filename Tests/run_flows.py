@@ -47,11 +47,11 @@ KS_INPUT = os.path.join(ROOT, "bin", "ks-input")
 TABLE = os.path.join(ROOT, "Tests", "app_flows.json")
 # Short on purpose: the daemon socket path must stay under 104 bytes.
 SANDBOX = os.path.join(ROOT, ".build", "fr")
-FRESH_APP = os.path.join(ROOT, ".build", "sandbox-app", "kitchen-sink.app")
-RELEASE_BIN = os.path.join(ROOT, ".build", "rust-target", "release", "kitchen-sink")
+FRESH_APP = os.path.join(ROOT, ".build", "sandbox-app", "bansho.app")
+RELEASE_BIN = os.path.join(ROOT, ".build", "rust-target", "release", "bansho")
 GUI_LOCK = os.path.join(ROOT, ".build", "gui-sandbox.lock")
 CODESIGN_ID = "kitchen-sink codesign"
-BUNDLE_ID = "dev.danielbaker.kitchen-sink"
+BUNDLE_ID = "dev.danielbaker.bansho"
 # --settle: how long a failing state oracle keeps re-reading state before it fails
 # (0 = read once, as the table's "no retry" contract says; a slower VM needs some).
 SETTLE_MS = 0
@@ -128,7 +128,7 @@ class Sandbox:
             log(f"WARNING: sandbox app pid(s) {left} ignored SIGTERM; killed with -9")
         gone = self.live_pids - set(pgrep_live())
         if gone:
-            log(f"WARNING: live kitchen-sink pid(s) {sorted(gone)} disappeared during the run")
+            log(f"WARNING: live bansho pid(s) {sorted(gone)} disappeared during the run")
 
     def restart(self) -> None:
         self.stop()
@@ -210,7 +210,7 @@ class Sandbox:
 
 
 def pgrep_live() -> list[int]:
-    r = subprocess.run(["pgrep", "-x", "kitchen-sink"], capture_output=True, text=True)
+    r = subprocess.run(["pgrep", "-x", "bansho"], capture_output=True, text=True)
     return [int(p) for p in r.stdout.split()]
 
 
@@ -223,10 +223,10 @@ def prepare_fresh_app() -> str:
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit("cargo build failed:\n" + r.stderr[-3000:])
-    installed = os.path.join(ROOT, "kitchen-sink.app")
+    installed = os.path.join(ROOT, "bansho.app")
     if not os.path.isdir(installed):
-        raise SystemExit("missing kitchen-sink.app (run make once)")
-    target_bin = os.path.join(FRESH_APP, "Contents", "MacOS", "kitchen-sink")
+        raise SystemExit("missing bansho.app (run make once)")
+    target_bin = os.path.join(FRESH_APP, "Contents", "MacOS", "bansho")
     if os.path.exists(target_bin) and os.path.getmtime(target_bin) >= os.path.getmtime(RELEASE_BIN):
         return FRESH_APP
     shutil.rmtree(FRESH_APP, ignore_errors=True)
@@ -786,7 +786,7 @@ def main() -> int:
         print("another GUI sandbox run holds .build/gui-sandbox.lock (one GUI driver at a time)", file=sys.stderr)
         return 2
 
-    app = {"fresh": None, "installed": os.path.join(ROOT, "kitchen-sink.app")}.get(a.app, a.app)
+    app = {"fresh": None, "installed": os.path.join(ROOT, "bansho.app")}.get(a.app, a.app)
     app = app or prepare_fresh_app()
     sb = Sandbox(app)
     sb.reset()

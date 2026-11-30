@@ -1,5 +1,5 @@
 #!/bin/bash
-# ws-settings — every shortcut and setting of the kitchen-sink setup
+# ws-settings — every shortcut and setting of the bansho setup
 # (settings_hub/). `ws-settings --help`; Hyper+/ runs
 # `ws-settings open` (the picker in a floating Ghostty window).
 #

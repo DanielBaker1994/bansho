@@ -1,4 +1,4 @@
-//! kitchen-sink — the app's entry point (the former Swift `main.swift`).
+//! bansho — the app's entry point (the former Swift `main.swift`).
 //!
 //! One-shot commands, the install check, the CLI client pass (`app::cli`),
 //! then the daemon. The module tree mirrors the old Swift files.
@@ -70,7 +70,7 @@ fn main() {
 }
 
 /// `AppInstall.ensureHome()`: an installed app (not a repo build, not running
-/// from the disk image) keeps `~/.config/kitchen-sink` set up for its version.
+/// from the disk image) keeps `~/.config/bansho` set up for its version.
 fn ensure_home(paths: &Paths) {
     let version = crate::platform::bundle_version();
     views::setup::AppInstall::from_paths(paths, version).ensure_home(false);
@@ -113,7 +113,7 @@ fn run_daemon(sock: String, mode: Option<String>, headless: bool) {
         // launch presentation. `state`/`do:`/raw verbs run inline on the
         // socket thread; parking keeps `_server` (and the caller's `_lock`)
         // alive so the process stays the single daemon instance.
-        app::logging::ws_log(&format!("kitchen-sink (rust) headless daemon: socket {sock}"));
+        app::logging::ws_log(&format!("bansho (rust) headless daemon: socket {sock}"));
         loop {
             std::thread::park();
         }
@@ -169,7 +169,7 @@ fn run_daemon(sock: String, mode: Option<String>, headless: bool) {
             }
         }
 
-        app::logging::ws_log(&format!("kitchen-sink (rust) daemon: socket {sock}"));
+        app::logging::ws_log(&format!("bansho (rust) daemon: socket {sock}"));
         // Check the config paths at launch: log what is read, and warn on
         // screen if an old ~/.config/jira or ~/.config/confluence is back.
         let (lines, warn) = app::config::startup_config_report();
@@ -183,7 +183,7 @@ fn run_daemon(sock: String, mode: Option<String>, headless: bool) {
     }
 }
 
-/// `kitchen-sink quick`: the small resident agent that owns Hyper+S / Hyper+X
+/// `bansho quick`: the small resident agent that owns Hyper+S / Hyper+X
 /// (see `app::quick`). Needs AppKit; elsewhere it is not available.
 fn run_quick(paths: &Paths, action: app::quick::StartAction, lock: DaemonLock) {
     #[cfg(target_os = "macos")]
@@ -314,7 +314,7 @@ fn config_check(argv: &[String]) -> i32 {
         return 0;
     }
     if argv.len() != 3 {
-        eprintln!("usage: kitchen-sink config-check SECTION KEY VALUE | --file PATH");
+        eprintln!("usage: bansho config-check SECTION KEY VALUE | --file PATH");
         return 2;
     }
     match app::config::config_value_problem(&argv[0], &argv[1], &argv[2]) {
@@ -325,8 +325,8 @@ fn config_check(argv: &[String]) -> i32 {
 }
 
 fn print_usage() {
-    println!("kitchen-sink (rust) — port scaffold");
-    println!("usage: kitchen-sink [headless|quick|window|files|jira|confluence|ai|terminal|ping|");
+    println!("bansho (rust) — port scaffold");
+    println!("usage: bansho [headless|quick|window|files|jira|confluence|ai|terminal|ping|");
     println!("                     config-check SECTION KEY VALUE | config-check --file PATH | config-schema]");
 }
 

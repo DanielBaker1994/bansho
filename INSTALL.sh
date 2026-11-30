@@ -58,7 +58,7 @@ esac
 if [ ! -d "$ROOT/.git" ]; then
     printf "\n${CYAN}This looks like a standalone copy — the full app is in a git repo.${RESET}\n"
     printf "${CYAN}I'll clone it and continue the install from the fresh copy.${RESET}\n\n"
-    DEFAULT="$HOME/kitchen-sink"
+    DEFAULT="$HOME/bansho"
     read -r -p "Where should I install the app? [$DEFAULT]: " DEST
     DEST="${DEST:-$DEFAULT}"
     if [ -d "$DEST" ]; then
@@ -86,7 +86,7 @@ set -e
 
 printf "${CYAN}
 ┌──────────────────────────────────────────────────────────────┐
-│            kitchen-sink — one-command install          │
+│            bansho — one-command install          │
 └──────────────────────────────────────────────────────────────┘
 ${RESET}"
 printf "${DIM}This script installs a macOS app that gives you a file browser, a Jira\nissue browser, Confluence / AI views, and a switcher popup —\nplus window borders.${RESET}\n"
@@ -101,7 +101,7 @@ fi
 "$ROOT/bin/preflight.sh" --mode repo || die "this Mac cannot run the app (see the ✘ lines above)"
 ok "this Mac can build and run the app (! lines = optional features that are off)"
 
-"$ROOT/bin/setup-home.sh" repo >/dev/null || die "could not prepare ~/.config/kitchen-sink"
+"$ROOT/bin/setup-home.sh" repo >/dev/null || die "could not prepare ~/.config/bansho"
 for other in "/Applications/$APP_NAME.app" "$HOME/Applications/$APP_NAME.app"; do
     [ -d "$other" ] || continue
     warn "$other is still installed (the DMG copy)"
@@ -159,13 +159,13 @@ step "3/6 configs (symlinked into the repo)"
 ensure_sym_links || die "a real file is in the way of a config link (see ✘ above)"
 ok "configs linked to the repo (${CONFIG_DIRS:-home link only})"
 step "3b/6 your config folder (personal settings, kept outside the repo)"
-info "kitchen-sink checks and uses ONE folder for your own settings: the"
+info "bansho checks and uses ONE folder for your own settings: the"
 info "commands.toml override, pinned folders, Jira + Confluence credentials."
 info "Set its location in pylib/paths.json (configDir)."
 "$ROOT/bin/check-overrides.sh" --offer
 
 STEP="building the app"
-step "4/6 building kitchen-sink.app (cargo build of rust/)"
+step "4/6 building bansho.app (cargo build of rust/)"
 info "compiling (first run also fetches and compiles crates — a few minutes)…"
 "$ROOT/bin/build-app.sh" --force
 ok "compiled + code-signed + permissions granted"
@@ -199,8 +199,8 @@ printf "  1. Hyper key: the hotkeys are Hyper+S / X / /, Hyper = ctrl+alt+cmd+sh
 printf "     (map a key to it with the tool you already use, or set [app] quick-hotkey-*).\n"
 printf "  2. Jira (optional): menu bar wrench → Enable Jira (asks for site +\n"
 printf "     token), then the Jira window's Tickets|Config pill → Config. Poll jobs = the \"endpoints\"\n"
-printf "     list in ~/.config/kitchen-sink-local/jira/config.json (one job → one JSON file → one\n"
-printf "     Jira window tab, written to ~/.cache/kitchen-sink/jira_json/).\n"
+printf "     list in ~/.config/bansho-local/jira/config.json (one job → one JSON file → one\n"
+printf "     Jira window tab, written to ~/.cache/bansho/jira_json/).\n"
 printf "  4. Use it:\n"
 printf "       Hyper+S            switcher popup (search '/' for commands)\n"
 printf "       menu bar wrench    jira / health checks\n"

@@ -8,7 +8,7 @@
 //! the bindings: nothing checks it against the keys that actually respond. The
 //! bindings live elsewhere — the in-window key router (`route_key_event` /
 //! `ui::popup::route_key`), the global hotkey modes (`hotkey::HOTKEY_MODES`,
-//! launched via `bin/kitchen_sink.sh`), and the Hyper+KEY bindings in
+//! launched via `bin/bansho.sh`), and the Hyper+KEY bindings in
 //! `~/.dotfiles/aerospace/aerospace.toml` — and are not derived from these rows.
 
 /// One `[shortcuts]` row: `"view: keys" = "what"`.

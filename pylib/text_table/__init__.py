@@ -1,6 +1,6 @@
 """text_table — turn OCR'd / pasted text into a table in a chosen format.
 
-Standalone and UI-free: the kitchen-sink "Text to Table" panel, Neovim, or a
+Standalone and UI-free: the bansho "Text to Table" panel, Neovim, or a
 shell all use the same file-based CLI::
 
     python3 -m text_table IN.txt OUT.html --format outlook [--fallback-out OUT.md] [--meta META.json]

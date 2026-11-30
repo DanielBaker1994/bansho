@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleExecutable</key>
-	<string>kitchen-sink</string>
+	<string>bansho</string>
 	<key>CFBundleIdentifier</key>
-	<string>dev.danielbaker.kitchen-sink</string>
+	<string>dev.danielbaker.bansho</string>
 	<key>CFBundleDisplayName</key>
 	<string>Bansho</string>
 	<key>CFBundleName</key>

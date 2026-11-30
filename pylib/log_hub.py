@@ -8,7 +8,7 @@ Directories are created automatically on first write.
 Where the logs/ base lives (first match wins):
   1. $WS_LOG_DIR            (tests, the MCP sandbox) - used as-is, no date subdir
   2. the repo beside pylib/ (repo mode: commands.toml + bin/build-app.sh)
-  3. $WS_HOME/logs          (an installed app: ~/.config/kitchen-sink/logs)
+  3. $WS_HOME/logs          (an installed app: ~/.config/bansho/logs)
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _base_dir() -> Path:
         return Path(override)
     if (_REPO / "commands.toml").exists() and (_REPO / "bin" / "build-app.sh").exists():
         return _REPO / "logs"
-    home = os.environ.get("WS_HOME") or "~/.config/kitchen-sink"
+    home = os.environ.get("WS_HOME") or "~/.config/bansho"
     return Path(os.path.expanduser(os.path.expandvars(home))) / "logs"
 
 

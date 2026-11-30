@@ -1,7 +1,7 @@
 """Input parsing: OCR / pasted text -> a normalized :class:`Table`.
 
 Pure and stdlib-only (Python 3.9+), so Neovim or any shell can import it
-without the kitchen-sink helper. No knowledge of Outlook or any UI lives here;
+without the bansho helper. No knowledge of Outlook or any UI lives here;
 `formats.py` turns the Table into output text.
 
 Pipeline:

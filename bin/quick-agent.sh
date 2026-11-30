@@ -3,14 +3,14 @@
 #   quick-agent.sh install     write ~/Library/LaunchAgents/<label>.plist and load it
 #   quick-agent.sh uninstall   unload and remove it
 #   quick-agent.sh status      plist + launchd + the agent's own socket
-# The agent itself is `kitchen-sink quick` (see AGENTS.md, "Quick agent").
+# The agent itself is `bansho quick` (see AGENTS.md, "Quick agent").
 set -uo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$DIR/.." && pwd -P)"
 . "$ROOT/install.conf"
-APP="$ROOT/$APP_NAME.app"
+APP="${QUICK_AGENT_APP:-$ROOT/$APP_NAME.app}"
 case "$ROOT" in *.app/Contents/Resources) APP="${ROOT%/Contents/Resources}" ;; esac
-LABEL="${QUICK_AGENT_LABEL:-dev.danielbaker.kitchen-sink.quick}"
+LABEL="${QUICK_AGENT_LABEL:-dev.danielbaker.bansho.quick}"
 PLIST="${QUICK_AGENT_PLIST:-$HOME/Library/LaunchAgents/$LABEL.plist}"
 SRC="$ROOT/config/launchd/$LABEL.plist"
 GUI="gui/$(id -u)"

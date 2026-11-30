@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ks-vm — run kitchen-sink GUI tests inside a macOS VM (Tart), so the owner's
+# ks-vm — run bansho GUI tests inside a macOS VM (Tart), so the owner's
 # screen, keyboard and windows are never touched.
 #
 #   bin/ks-vm setup            one-time: clone the image, size the VM, boot, provision
@@ -34,9 +34,9 @@ STATE=$ROOT/.build/vm
 PY_TGZ=$STATE/dl/cpython-3.12.15+20261003-aarch64-apple-darwin-install_only.tar.gz
 # Per-VM files: the default VM keeps the original paths.
 if [ "$VM" = ks-test ]; then VSTATE=$STATE; else VSTATE=$STATE/$VM; fi
-VM_APP=$VSTATE/kitchen-sink.app   # host-side build of the bundle for the VM
+VM_APP=$VSTATE/bansho.app   # host-side build of the bundle for the VM
 SIGN_ID="kitchen-sink codesign"
-BUNDLE_ID=dev.danielbaker.kitchen-sink
+BUNDLE_ID=dev.danielbaker.bansho
 
 die() { printf 'ks-vm: %s\n' "$*" >&2; exit 1; }
 say() { printf 'ks-vm: %s\n' "$*"; }
@@ -143,8 +143,8 @@ build_vm_app() {
         cargo build --release -p ws-rs -p ws-helpers ) >"$VSTATE/cargo.log" 2>&1 \
         || { tail -30 "$VSTATE/cargo.log"; die "cargo build failed"; }
     rm -rf "$VM_APP"
-    cp -R "$ROOT/kitchen-sink.app" "$VM_APP"
-    cp "$ROOT/.build/rust-target/release/kitchen-sink" "$VM_APP/Contents/MacOS/kitchen-sink"
+    cp -R "$ROOT/bansho.app" "$VM_APP"
+    cp "$ROOT/.build/rust-target/release/bansho" "$VM_APP/Contents/MacOS/bansho"
     # The bundle asks for the owner's macOS; the binary itself runs on 11+.
     /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 14.0" "$VM_APP/Contents/Info.plist"
     codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$VM_APP" >/dev/null 2>&1 \
@@ -155,12 +155,12 @@ sync_in() {
     say "copying repo + app into the VM …"
     grsync --delete \
         --exclude .git --exclude .build --exclude rust --exclude logs --exclude dist \
-        --exclude kitchen-sink.app --exclude 'Tests/usability/**/shots' --exclude __pycache__ \
+        --exclude bansho.app --exclude 'Tests/usability/**/shots' --exclude __pycache__ \
         "$ROOT/" ":$G_REPO/"
     gssh "mkdir -p $G_REPO/.build/ks-input $G_REPO/.build/ks-ocr $G_REPO/.build/vm-app"
     grsync "$STATE/bin/ks-input" ":$G_REPO/.build/ks-input/ks-input"
     grsync "$STATE/bin/ks-ocr" ":$G_REPO/.build/ks-ocr/ks-ocr"
-    grsync --delete "$VM_APP/" ":$G_REPO/.build/vm-app/kitchen-sink.app/"
+    grsync --delete "$VM_APP/" ":$G_REPO/.build/vm-app/bansho.app/"
     # The bin/ wrappers rebuild when the .swift source is newer; there is no swiftc in the VM.
     gssh "touch $G_REPO/.build/ks-input/ks-input $G_REPO/.build/ks-ocr/ks-ocr"
 }
@@ -212,7 +212,7 @@ cmd_grant() {
     # once the app has asked; switch it on.
     if ! tcc_granted kTCCServiceScreenCapture "$BUNDLE_ID"; then
         gssh "open 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'"
-        say "VM window → Screen & System Audio Recording: switch kitchen-sink ON (password admin)"
+        say "VM window → Screen & System Audio Recording: switch bansho ON (password admin)"
         for i in $(seq 1 180); do tcc_granted kTCCServiceScreenCapture "$BUNDLE_ID" && break; sleep 2; done
     fi
     gssh "osascript -e 'quit app \"System Settings\"'" 2>/dev/null || true
@@ -242,7 +242,7 @@ cmd_test() {
     out=".build/flow-runs/vm-$ts"
     say "running flows in the VM …"
     gssh "cd $G_REPO && PATH=/Users/$GUSER/py/bin:\$PATH WS_PYTHON=$G_PY $G_PY Tests/run_flows.py \
-          --app $G_REPO/.build/vm-app/kitchen-sink.app --settle 1500 --out $G_REPO/$out $extra" || rc=$?
+          --app $G_REPO/.build/vm-app/bansho.app --settle 1500 --out $G_REPO/$out $extra" || rc=$?
     mkdir -p "$ROOT/$out"
     grsync ":$G_REPO/$out/" "$ROOT/$out/" || true
     say "results: $out (exit $rc)"
@@ -258,17 +258,17 @@ cmd_quick() {
     build_vm_app
     sync_in
     # Repo mode (commands.toml + bin/ beside the bundle), like the owner's checkout.
-    # ~/.config/kitchen-sink -> the checkout, as on the owner's Mac: the agent's
+    # ~/.config/bansho -> the checkout, as on the owner's Mac: the agent's
     # pure config read (config::commands_conf_path) looks there.
-    gssh "pkill -f 'MacOS/kitchen-sink' ; rm -rf $G_REPO/kitchen-sink.app && cp -R $G_REPO/.build/vm-app/kitchen-sink.app $G_REPO/kitchen-sink.app
-          mkdir -p ~/.config && ln -sfn $G_REPO ~/.config/kitchen-sink"
+    gssh "pkill -f 'MacOS/bansho' ; rm -rf $G_REPO/bansho.app && cp -R $G_REPO/.build/vm-app/bansho.app $G_REPO/bansho.app
+          mkdir -p ~/.config && ln -sfn $G_REPO ~/.config/bansho"
     local ts out rc=0 extra=""
     [ $# -gt 0 ] && extra=$(printf '%q ' "$@")
     ts=$(date +%Y%m%d-%H%M%S); out=".build/quick-runs/vm-$ts"
     # Output to a file, stdin closed: anything the flows start (a forwarded
     # main-app cold start) must not hold the ssh session open.
     gssh "mkdir -p $G_REPO/$out && cd $G_REPO && $G_PY Tests/run_quick_flows.py --out $G_REPO/$out $extra \
-          >$G_REPO/$out/summary.txt 2>&1 </dev/null; rc=\$?; pkill -f 'MacOS/kitchen-sink'; cat $G_REPO/$out/summary.txt; exit \$rc" || rc=$?
+          >$G_REPO/$out/summary.txt 2>&1 </dev/null; rc=\$?; pkill -f 'MacOS/bansho'; cat $G_REPO/$out/summary.txt; exit \$rc" || rc=$?
     mkdir -p "$ROOT/$out"
     grsync ":$G_REPO/$out/" "$ROOT/$out/" || true
     gssh "rm -rf $G_REPO/.build/quick-runs"
@@ -285,7 +285,7 @@ cmd_sync() {
     gssh "test -f ~/.ks-provisioned" || provision
     build_vm_app
     sync_in
-    say "synced: app at $G_REPO/.build/vm-app/kitchen-sink.app"
+    say "synced: app at $G_REPO/.build/vm-app/bansho.app"
 }
 
 case "${1:-}" in

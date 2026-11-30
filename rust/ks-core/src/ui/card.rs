@@ -184,7 +184,7 @@ impl Default for CardConfig {
     fn default() -> Self {
         CardConfig {
             frame: CardFrame::default(),
-            title: "kitchen-sink".to_string(),
+            title: "bansho".to_string(),
             min_size: (320.0, 220.0),
             corner_radius: 10.0,
             header_band: 0.0,

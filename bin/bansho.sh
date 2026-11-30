@@ -49,7 +49,7 @@ build() {
 }
 
 # Hyper+S (palette) and Hyper+X (screenshot) belong to the QUICK AGENT
-# (`kitchen-sink quick`, its own socket $TMPDIR/ks-quick.sock): a small
+# (`bansho quick`, its own socket $TMPDIR/ks-quick.sock): a small
 # resident process of the same signed bundle that works with the main app not
 # running. On a running agent a press is one socket write. With no agent
 # answering, start it through LaunchServices (TCC) with the press as its first
@@ -87,7 +87,7 @@ kill_main() {
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
-LOCK="$TMP/kitchen-sink.lockdir"
+LOCK="$TMP/bansho.lockdir"
 if ! mkdir "$LOCK" 2>/dev/null; then
     if [ -d "$LOCK" ] && [ "$(find "$LOCK" -mmin +1 2>/dev/null)" = "$LOCK" ]; then
         rm -rf "$LOCK"
@@ -108,7 +108,7 @@ if [ "${WS_BUILD_ONLY:-}" = "1" ]; then
     exit 0
 fi
 
-# `kitchen_sink.sh quick [show|screenshot]`: just (re)start the quick agent.
+# `bansho.sh quick [show|screenshot]`: just (re)start the quick agent.
 case "$MODE" in quick)
     if ! "$BIN" quick-state >/dev/null 2>&1; then
         build
@@ -142,6 +142,6 @@ case "$MODE" in window|jira|files|confluence|ai)
     exit 0
 esac
 
-echo "kitchen_sink.sh: unknown mode '$MODE'" >&2
+echo "bansho.sh: unknown mode '$MODE'" >&2
 LOG "unknown mode '$MODE'"
 exit 2

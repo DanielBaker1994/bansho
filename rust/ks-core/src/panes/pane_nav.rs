@@ -361,7 +361,7 @@ impl RingStyle {
         HexColor::parse(&format!("{:08X}", self.color_argb)).unwrap_or(Rgba::BLACK)
     }
 
-    /// `kitchen_sink.swift` clamps `pane-focus-width` to `0...4`.
+    /// `bansho.swift` clamps `pane-focus-width` to `0...4`.
     pub fn clamped_width(&self) -> f64 {
         self.width.clamp(0.0, 4.0)
     }

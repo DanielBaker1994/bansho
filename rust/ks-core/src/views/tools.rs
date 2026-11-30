@@ -1,6 +1,6 @@
 //! The tool panels `SwitcherController.openTool` owns beyond paths/terminal —
 //! `openPrettyPrintWindow` (prettyprint), `openFileFastWindow` (filefast) and
-//! the `health-checks` output panel (`kitchen_sink.swift`).
+//! the `health-checks` output panel (`bansho.swift`).
 //!
 //! Window mechanics mirror `raiseToolPanel` / `reclaimToolKey`: a
 //! non-activating `PopupPanel` at the floating level that never activates the
@@ -322,7 +322,7 @@ pub fn run_text_table(input: &str, format: &str) -> Result<TableResult, String> 
     let lib = text_table_lib();
     let py = crate::app::python_helper::python_bin(&lib)
         .ok_or_else(|| "python 3.11+ not found (set WS_PYTHON)".to_string())?;
-    let dir = std::env::temp_dir().join(format!("kitchen-sink-text-table-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bansho-text-table-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let (inp, out, fb, meta) = (dir.join("in.txt"), dir.join("out"), dir.join("fallback.txt"), dir.join("meta.json"));
     std::fs::write(&inp, input).map_err(|e| e.to_string())?;

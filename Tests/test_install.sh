@@ -13,7 +13,7 @@ unset WS_HOME WS_LINK_ROOT
 mkdir -p "$HOME/.config" "$T/Applications"
 APP="$T/Applications/$APP_NAME.app"
 cp -Rp "$DIST" "$APP"
-WSH="$HOME/.config/kitchen-sink"
+WSH="$HOME/.config/bansho"
 SETUP="$APP/Contents/Resources/bin/setup-home.sh"
 
 PASS=0; FAIL=0
@@ -75,7 +75,7 @@ t "version recorded" grep -q '^version=9.9.9' "$WSH/.install"
 echo "stack: config links"
 OUT="$(bash "$SETUP" stack 2>&1)"
 t "stack succeeds" grep -q 'result=ok' <<<"$OUT"
-t "helpers precompiled into the cache" test -x "$HOME/.cache/kitchen-sink/helpers/dock_badges"
+t "helpers precompiled into the cache" test -x "$HOME/.cache/bansho/helpers/dock_badges"
 t "symlinks --check passes" env WS_LINK_ROOT="$WSH" bash "$RES/symlinks.sh" --check
 
 echo "preflight"

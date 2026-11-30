@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Headless kitchen-sink sandbox for agent control (MCP / `nc`).
+# Headless bansho sandbox for agent control (MCP / `nc`).
 #
 #   bin/ks-mcp-sandbox.sh start [--gui]|stop|status|sock|home|reset
 #
@@ -25,20 +25,20 @@ set -euo pipefail
 # No git needed (a test VM has none): the repo root is this script's parent.
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 SANDBOX="${KS_MCP_SANDBOX:-$ROOT/.build/mcp-sandbox}"
-BIN="$ROOT/.build/rust-target/release/kitchen-sink"
+BIN="$ROOT/.build/rust-target/release/bansho"
 SOCK="$SANDBOX/tmp/ws-notes.sock"
 PIDFILE="$SANDBOX/pid"
 # `--gui` launches this bundle; point it at a copy holding the fresh release
 # binary (signed with the same identity, so TCC grants apply) to GUI-test code
 # newer than the live app's last `make`.
-APP="${KS_MCP_SANDBOX_APP:-$ROOT/kitchen-sink.app}"
+APP="${KS_MCP_SANDBOX_APP:-$ROOT/bansho.app}"
 # The app's HOME is this short alias of $SANDBOX/home, so unix-socket paths
 # under it stay well inside the 103-byte AF_UNIX limit.
 HOME_ALIAS="/tmp/ksb-$(printf '%s' "$SANDBOX" | shasum | cut -c1-8)"
 # Preferences live in NSUserDefaults keyed by bundle id, not under HOME: a GUI
 # sandbox (same bundle id) would read and write the LIVE app's settings.
 # WS_DEFAULTS_SUITE (platform/settings.rs) gives the sandbox its own domain.
-DEFAULTS_SUITE="dev.danielbaker.kitchen-sink.sandbox-${HOME_ALIAS##*/ksb-}"
+DEFAULTS_SUITE="dev.danielbaker.bansho.sandbox-${HOME_ALIAS##*/ksb-}"
 LOG="$SANDBOX/daemon.log"
 
 die() { printf 'ks-mcp-sandbox: %s\n' "$*" >&2; exit 1; }

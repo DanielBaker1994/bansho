@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic verb-table test for the kitchen-sink daemon's socket `do:` verbs.
+"""Deterministic verb-table test for the bansho daemon's socket `do:` verbs.
 
     python3 -B Tests/test_mcp_verbs.py
     make test SUITE=mcp-verbs

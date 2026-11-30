@@ -7,10 +7,10 @@ FIX=0
 WS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$WS_ROOT/install.conf" 2>/dev/null \
     || { printf 'jira-doctor: cannot read %s/install.conf\n' "$WS_ROOT" >&2; exit 1; }
-WS_APP="$WS_ROOT/kitchen-sink.app"
-WS_BIN="$WS_APP/Contents/MacOS/kitchen-sink"
+WS_APP="$WS_ROOT/bansho.app"
+WS_BIN="$WS_APP/Contents/MacOS/bansho"
 CONF_JSON="$(python3 "$WS_ROOT/jira/jira_config.py" --path 2>/dev/null)"
-[ -n "$CONF_JSON" ] || CONF_JSON="$HOME/.config/kitchen-sink-local/jira/config.json"
+[ -n "$CONF_JSON" ] || CONF_JSON="$HOME/.config/bansho-local/jira/config.json"
 CACHE="$HOME/.cache/jira"
 STATUS="$CACHE/status.json"
 # The curl log moved to the unified date-based logs/ directory (pylib/log_hub.py).
@@ -66,10 +66,10 @@ if [ -f "$TOML" ]; then
 else
     bad "aerospace config missing: $TOML"
 fi
-if grep -q 'test %{app-bundle-id} = dev.danielbaker.kitchen-sink' "$TOML" 2>/dev/null; then
-    ok "aerospace.toml: kitchen-sink windows float"
+if grep -q 'test %{app-bundle-id} = dev.danielbaker.bansho' "$TOML" 2>/dev/null; then
+    ok "aerospace.toml: bansho windows float"
 else
-    bad "aerospace.toml: no floating rule for dev.danielbaker.kitchen-sink"
+    bad "aerospace.toml: no floating rule for dev.danielbaker.bansho"
 fi
 if grep -q 'ws-aerospace-focus' "$TOML" 2>/dev/null; then
     ok "aerospace.toml: on-focus-changed writes the focus bridge (daemon self-activate)"
@@ -77,7 +77,7 @@ else
     bad "aerospace.toml: on-focus-changed does not write ws-aerospace-focus"
 fi
 
-head_ "== kitchen-sink daemon =="
+head_ "== bansho daemon =="
 if [ -x "$WS_BIN" ]; then
     if [ -x "$WS_ROOT/bin/build-app.sh" ] && "$WS_ROOT/bin/build-app.sh" --stale; then
         if [ "$FIX" = 1 ]; then
@@ -96,8 +96,8 @@ if [ -x "$WS_BIN" ]; then
 else
     bad "binary missing: $WS_BIN (jira-doctor --fix builds it)"
 fi
-if pgrep -f "kitchen-sink.app" >/dev/null 2>&1; then
-    ok "daemon running (pid $(pgrep -f 'kitchen-sink.app' | head -1))"
+if pgrep -f "bansho.app" >/dev/null 2>&1; then
+    ok "daemon running (pid $(pgrep -f 'bansho.app' | head -1))"
 else
     warn "daemon not running — the next Hyper+S/J/N keypress starts it"
 fi
@@ -119,19 +119,19 @@ if [ -f "$WS_ROOT/commands.toml" ]; then
 else
     bad "commands.toml missing: $WS_ROOT/commands.toml"
 fi
-for s in kitchen_sink.sh grant-permissions.sh aerospace-monitors.sh; do
+for s in bansho.sh grant-permissions.sh aerospace-monitors.sh; do
     if [ -x "$WS_ROOT/bin/$s" ]; then ok "bin/$s present"; else bad "bin/$s missing or not executable"; fi
 done
-if grep -q 'kitchen_sink.sh' "$TOML" 2>/dev/null; then
-    ok "aerospace: Hyper+S bound to kitchen_sink.sh"
+if grep -q 'bansho.sh' "$TOML" 2>/dev/null; then
+    ok "aerospace: Hyper+S bound to bansho.sh"
 else
-    warn "aerospace: no kitchen_sink.sh keybinding found"
+    warn "aerospace: no bansho.sh keybinding found"
 fi
 
 head_ "== permissions (mic + speech) =="
 if [ -r "$TCC_DB" ]; then
     for svc in Microphone SpeechRecognition; do
-        N="$(sqlite3 "$TCC_DB" "select count(*) from access where service='kTCCService$svc' and client like '%kitchen-sink%' and auth_value=2" 2>/dev/null)"
+        N="$(sqlite3 "$TCC_DB" "select count(*) from access where service='kTCCService$svc' and client like '%bansho%' and auth_value=2" 2>/dev/null)"
         if [ "${N:-0}" -ge 1 ]; then
             ok "TCC $svc: granted"
         else
@@ -192,7 +192,7 @@ if [ "$JIRA_ENABLED" = "true" ]; then
     else
         bad "cache missing: $CACHE/jiras.json (run: jira_poll.py --init --force)"
     fi
-    PLIST_WANT="$(sed "s|__WS_CONFIG__|$HOME/.config/kitchen-sink|g" "$PLIST_SRC")"
+    PLIST_WANT="$(sed "s|__WS_CONFIG__|$HOME/.config/bansho|g" "$PLIST_SRC")"
     if [ -f "$PLIST_DST" ]; then
         ok "plist installed: $PLIST_DST"
         if [ "$PLIST_WANT" != "$(cat "$PLIST_DST")" ]; then

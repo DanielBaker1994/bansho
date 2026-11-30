@@ -1,7 +1,7 @@
 # W2 - non-Notes views hammer (Files, Jira, Confluence, Compare), 2026-10-20
 
 Sandbox pid 62192, real keys/mouse via ks-input + osascript + a paced CGEvent tool. Oracles: socket `state`, disk, daemon logs, curl to fake servers. Shots: shots/W2-*.png.
-Fixtures (all under /private/tmp/kssb/home): w2/files, w2/huge (5000 files), w2/cmp/{a,b}; Jira: fake_jira_tab.py 150 issues -> .cache/kitchen-sink/jira_json/all.json plus the board fixture; Confluence: fake_confluence.py on 127.0.0.1:8765 + .config/confluence/config.json. No real network or credentials.
+Fixtures (all under /private/tmp/kssb/home): w2/files, w2/huge (5000 files), w2/cmp/{a,b}; Jira: fake_jira_tab.py 150 issues -> .cache/bansho/jira_json/all.json plus the board fixture; Confluence: fake_confluence.py on 127.0.0.1:8765 + .config/confluence/config.json. No real network or credentials.
 Cleanup note: fake Confluence server (pid in home/.cache/confluence/fake.pid) is still running; left alone (never kill rule).
 
 ## Findings

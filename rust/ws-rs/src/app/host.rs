@@ -1,4 +1,4 @@
-//! Port of the `SwitcherController` host from `kitchen_sink.swift`.
+//! Port of the `SwitcherController` host from `bansho.swift`.
 //!
 //! The socket surface (`testQuery` + `startCommandServer`'s request routing),
 //! the hotkey path (`hotkeyPrep` / `applyHotkeyPrep` / `toggleCommand`), and
@@ -38,7 +38,7 @@ use crate::panes::vim_keys::VimKeys;
 use crate::views::screenshot::{ScreenshotConfig, ScreenshotController};
 use crate::views::tools::ToolKind;
 
-/// Every `SlotView`, in `testQuery`'s order (`kitchen_sink.swift:3111`).
+/// Every `SlotView`, in `testQuery`'s order (`bansho.swift:3111`).
 pub const ALL_VIEWS: [SlotView; 8] = [
     SlotView::Files,
     SlotView::Jira,
@@ -1262,7 +1262,7 @@ impl SwitcherController {
         self.inner.lock().unwrap().hotkey(v, in_it);
     }
 
-    /// `kitchen-sink jira-poll on|off|toggle` (`enableJiraChecked` /
+    /// `bansho jira-poll on|off|toggle` (`enableJiraChecked` /
     /// `setJiraEnabled`). The checks hit the network, so they run off-thread;
     /// `toggle` from the CLI stops polling outright (Swift asks in an alert).
     pub fn jira_poll(&self, name: &str) {
@@ -2872,14 +2872,14 @@ mod daemon_ui {
 
     thread_local! {
         /// The app that was frontmost when Hyper+S opened the palette from
-        /// outside (`None` = the user was already in kitchen-sink). Main
+        /// outside (`None` = the user was already in bansho). Main
         /// thread only; the palette's own callbacks read it synchronously.
         static PALETTE_RETURN: Cell<Option<i32>> = const { Cell::new(None) };
         /// That app + when, kept after a pick for the tool panel it opens.
         static PICK_RETURN: Cell<Option<(i32, std::time::Instant)>> = const { Cell::new(None) };
     }
 
-    /// Picks that are *meant* to bring kitchen-sink forward: "Bansho"
+    /// Picks that are *meant* to bring bansho forward: "Bansho"
     /// and the shared window's views. Every other pick — every popup (tool
     /// panels, terminal, paths, screenshot, the finders), all
     /// non-activating and taking the keyboard without activating us —
@@ -2902,7 +2902,7 @@ mod daemon_ui {
         true
     }
 
-    /// A pick: hand focus back unless the command wants kitchen-sink.
+    /// A pick: hand focus back unless the command wants bansho.
     fn palette_pick_focus(mtm: MainThreadMarker, action: &PaletteAction) {
         if pick_keeps_app(action) {
             if let Some(pid) = PALETTE_RETURN.with(|c| c.take()) {
@@ -4203,7 +4203,7 @@ mod daemon_ui {
             PALETTE_RETURN.with(|c| c.set(front));
             // No `activate_app` here: the palette is a non-activating panel
             // (`tool_panel`) and takes the keyboard on its own. Activating
-            // kitchen-sink made it the focused app, so dismissing the
+            // bansho made it the focused app, so dismissing the
             // palette or opening any popup from it let macOS raise the
             // shared window and AeroSpace jump to its workspace. Only a pick
             // that opens the shared window activates (its `present`).

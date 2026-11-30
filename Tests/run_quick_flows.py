@@ -18,8 +18,8 @@ Oracles:      {"state": "live.palette.query", "equals"|"not_equals"|"contains"|"
 import argparse, json, os, shutil, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APP = os.path.join(ROOT, "kitchen-sink.app")
-BIN = os.path.join(APP, "Contents/MacOS/kitchen-sink")
+APP = os.path.join(ROOT, "bansho.app")
+BIN = os.path.join(APP, "Contents/MacOS/bansho")
 KI = os.path.join(ROOT, ".build/ks-input/ks-input")
 QS = os.path.join(os.environ.get("TMPDIR", "/tmp"), "ks-quick.sock")
 HOME = os.path.expanduser("~")
@@ -110,10 +110,10 @@ def textedit_pid():
 def reset(flow):
     sh(BIN, "quick-quit")
     for _ in range(50):
-        if sh("pgrep", "-f", "MacOS/kitchen-sink quick").returncode:
+        if sh("pgrep", "-f", "MacOS/bansho quick").returncode:
             break
         time.sleep(0.1)
-    sh("pkill", "-f", "MacOS/kitchen-sink quick")
+    sh("pkill", "-f", "MacOS/bansho quick")
     sh("pkill", "-x", "TextEdit")
     shutil.rmtree(FIX, ignore_errors=True)
     os.makedirs(FIX)

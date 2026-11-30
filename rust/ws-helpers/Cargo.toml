@@ -2,7 +2,7 @@
 name = "ws-helpers"
 version = "0.1.0"
 edition = "2021"
-description = "AX helpers for kitchen-sink (Rust port of notify/helpers/*.swift)"
+description = "AX helpers for bansho (Rust port of notify/helpers/*.swift)"
 
 [[bin]]
 name = "dock_badges"

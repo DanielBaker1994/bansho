@@ -25,7 +25,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_flows as rf  # noqa: E402
 
-APP = os.path.join(rf.ROOT, ".build", "vm-app", "kitchen-sink.app")
+APP = os.path.join(rf.ROOT, ".build", "vm-app", "bansho.app")
 SHOTS = "/tmp/ks-drive"
 
 

@@ -105,7 +105,7 @@ impl AppInstall {
                 }
                 let m = self.marker();
                 let commands = format!("{}/commands.toml", self.home_dir);
-                let app_link = format!("{}/kitchen-sink.app", self.home_dir);
+                let app_link = format!("{}/bansho.app", self.home_dir);
                 let linked = std::fs::read_link(&app_link)
                     .map(|p| p.to_string_lossy().into_owned())
                     .ok()
@@ -193,7 +193,7 @@ mod tests {
 
     #[test]
     fn marker_parses_and_skips_seed() {
-        let m = marker_from_text("mode=app\napp=/Applications/kitchen-sink.app\nversion=1.2\nseed abc file\nextra=1\nbadline\n");
+        let m = marker_from_text("mode=app\napp=/Applications/bansho.app\nversion=1.2\nseed abc file\nextra=1\nbadline\n");
         assert_eq!(m.get("mode").map(String::as_str), Some("app"));
         assert_eq!(m.get("version").map(String::as_str), Some("1.2"));
         assert_eq!(m.get("extra").map(String::as_str), Some("1"));

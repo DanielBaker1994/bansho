@@ -205,16 +205,16 @@ pub fn save(path: &str, items: &[Item]) {
 
 // ------------------------------------------------- Python-free store
 //
-// The quick agent (`kitchen-sink quick`) must not start the Python helper
+// The quick agent (`bansho quick`) must not start the Python helper
 // pool, yet it reads the shelf (Find Recent Files) and adds screenshots to
 // it while the main daemon may be writing the same `paths.json`. These are
 // pure-Rust mirrors of `pylib/shelf.py` (`canonical`, `normalize`, `bump`,
 // `finalize`, `load_candidates`, `save`); the save is atomic (tmp + rename)
 // so a concurrent reader in the other process never sees a torn file.
 
-/// `~/.cache/kitchen-sink/paths.json`.
+/// `~/.cache/bansho/paths.json`.
 pub fn default_store() -> String {
-    format!("{}/.cache/kitchen-sink/paths.json", home_dir())
+    format!("{}/.cache/bansho/paths.json", home_dir())
 }
 
 /// Modification time of the store (`None` when it does not exist).
@@ -457,7 +457,7 @@ pub struct PathShelf {
 
 impl PathShelf {
     pub fn new() -> Self {
-        let store = format!("{}/.cache/kitchen-sink/paths.json", home_dir());
+        let store = format!("{}/.cache/bansho/paths.json", home_dir());
         Self::with_rules(store, IgnoreRules::new(&home_dir(), None))
     }
 

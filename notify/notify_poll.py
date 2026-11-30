@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unread counts for the Hyper+S status row (kitchen-sink).
+"""Unread counts for the Hyper+S status row (bansho).
 
   notify_poll.py --json        badges + cached API state → one JSON object
                                (starts a background --poll when stale)

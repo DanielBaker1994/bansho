@@ -1,5 +1,5 @@
 # built artifacts
-kitchen-sink.app/
+bansho.app/
 .build/
 .agents/
 
@@ -27,7 +27,7 @@ create_a_file_here.txt
 commands.toml.bak
 commands.toml.broken-*
 
-# which install owns ~/.config/kitchen-sink (bin/setup-home.sh)
+# which install owns ~/.config/bansho (bin/setup-home.sh)
 .install
 
 # ws-settings ★ favorites (user data; the home is this checkout in repo mode)

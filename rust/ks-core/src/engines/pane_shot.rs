@@ -72,11 +72,11 @@ impl PaneShotArgs {
                 "--copy" => a.copy = Some(true),
                 "--no-copy" => a.copy = Some(false),
                 "-h" | "--help" => {
-                    return Err(Problem::new(format!("usage: kitchen-sink {USAGE}")))
+                    return Err(Problem::new(format!("usage: bansho {USAGE}")))
                 }
                 _ => {
                     return Err(Problem::new(format!(
-                        "unknown argument {w}\nusage: kitchen-sink {USAGE}"
+                        "unknown argument {w}\nusage: bansho {USAGE}"
                     )))
                 }
             }

@@ -1,5 +1,5 @@
 //! The live Jira list view — a port of Swift's `ListSession` (the `[jira]`
-//! list window, kitchen_sink.swift) + `PopupRowView.drawTableRow` /
+//! list window, bansho.swift) + `PopupRowView.drawTableRow` /
 //! `PopupTableHeaderView` / `PopupInspectorView` (PopupWindow.swift,
 //! PopupInspector.swift).
 //!

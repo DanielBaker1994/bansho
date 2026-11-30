@@ -5,7 +5,7 @@ import CoreGraphics
 // Logs the frontmost app + every on-screen window (pid, owner, title, size, layer).
 let a = CommandLine.arguments
 
-// --once: one sample, one line (for the kitchen-sink palette toast):
+// --once: one sample, one line (for the bansho palette toast):
 //   "focused: Ghostty pid 653 | tiny: Foo pid 123 28x40"
 // Full dump goes to /tmp/winwatch.log. "Tiny" = layer 0, under 200pt either way,
 // not the `borders` overlay.
@@ -29,7 +29,7 @@ if a.count > 1 && (a[1] == "--once" || a[1] == "--pids") {
     try? dump.write(toFile: "/tmp/winwatch.log", atomically: true, encoding: .utf8)
     if !tiny.isEmpty { out += " | tiny: " + tiny.joined(separator: ", ") }
     if a[1] == "--pids" {
-        // machine-readable (kitchen-sink's kill dialog): F<TAB>pid<TAB>name, then T<TAB>pid<TAB>owner<TAB>WxH per tiny window
+        // machine-readable (bansho's kill dialog): F<TAB>pid<TAB>name, then T<TAB>pid<TAB>owner<TAB>WxH per tiny window
         print("F\t\(front?.processIdentifier ?? -1)\t\(front?.localizedName ?? "?")")
         for r in tinyRows { print(r) }
         exit(0)
@@ -38,13 +38,13 @@ if a.count > 1 && (a[1] == "--once" || a[1] == "--pids") {
     exit(0)
 }
 
-// --pids2: candidate windows for kitchen-sink's kill picker, one per line:
+// --pids2: candidate windows for bansho's kill picker, one per line:
 //   <kind>\t<pid>\t<owner>\t<WxH>\t<note>
 // kinds: P = under the mouse pointer (front to back, up to 3), A = AX focused
 // window, F = NSWorkspace frontmost app, T = small window (any layer, any app).
 // "Point at it" (P) is the reliable one for orphaned windows: their process is
 // often not an activatable app, so it never becomes frontmost or AX-focused.
-// KS_EXCLUDE_PID (kitchen-sink's own pid) is skipped everywhere.
+// KS_EXCLUDE_PID (bansho's own pid) is skipped everywhere.
 if a.count > 1 && a[1] == "--pids2" {
     let exclude = Int32(ProcessInfo.processInfo.environment["KS_EXCLUDE_PID"] ?? "") ?? -1
     let me = getpid()
@@ -101,7 +101,7 @@ if a.count > 1 && a[1] == "--pids2" {
     try? dump.write(toFile: "/tmp/winwatch.log", atomically: true, encoding: .utf8)
 
     // AX focus: asks the window server's focus, so it also sees non-activating
-    // panels. Needs Accessibility for the responsible app (kitchen-sink); if it
+    // panels. Needs Accessibility for the responsible app (bansho); if it
     // isn't granted this just yields nothing.
     let sys = AXUIElementCreateSystemWide()
     var appRef: CFTypeRef?

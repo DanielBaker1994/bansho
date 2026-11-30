@@ -11,7 +11,7 @@
 - Fixture: img1.md copied over Untitled-12.md (relative img/local.png red, absolute abs.png blue).
 - Inline prose renders both (shots/V-B1-inline.png). Pop-out (child pid, window 1026x859) now renders BOTH images, not alt text (shots/V-B2-popout.png). Old: 5/5 alt text.
 - Right-click in pop-out -> menu (shots/V-B3-popout-menu.png) -> Copy PDF Path: clipboard = /private/tmp/kssb/home/Downloads/Untitled-12.pdf, file written 15:54 (13.9 KB).
-- open/close(Cmd+W)/reopen x3: child pids 55009, 55073, 55156 each exited on close; `pgrep -fl 'kitchen-sink prose'` empty afterwards; daemon.log: 0 panics/"borrowed".
+- open/close(Cmd+W)/reopen x3: child pids 55009, 55073, 55156 each exited on close; `pgrep -fl 'bansho prose'` empty afterwards; daemon.log: 0 panics/"borrowed".
 - Not re-shot images on reopen cycles 2-3 (only first open screenshotted).
 
 ## Odd / tooling

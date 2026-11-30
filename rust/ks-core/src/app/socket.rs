@@ -1,5 +1,5 @@
 //! Port of `startCommandServer` / `testQuery` / the daemon lock from
-//! `kitchen_sink.swift` (plus `sendLaunchMessage` / `sendRequest` as client
+//! `bansho.swift` (plus `sendLaunchMessage` / `sendRequest` as client
 //! helpers). One Unix stream socket; one request per connection.
 //!
 //! Wire behavior (parity):
@@ -488,7 +488,7 @@ impl DaemonLock {
     }
 
     /// `flock(LOCK_EX)`: wait until the holder exits, then take the lock
-    /// (`kitchen-sink quick resident`, the KeepAlive login item).
+    /// (`bansho quick resident`, the KeepAlive login item).
     pub fn acquire_blocking<P: AsRef<Path>>(path: P) -> Option<DaemonLock> {
         let cpath = CString::new(path.as_ref().as_os_str().as_bytes()).ok()?;
         let fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR | libc::O_CREAT | libc::O_CLOEXEC, 0o600) };

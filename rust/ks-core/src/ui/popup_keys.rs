@@ -10,7 +10,7 @@ use objc2_app_kit::{NSApplication, NSEvent};
 
 /// Cmd+A/X/C/V/Z (+ Cmd+Shift+Z) for a popup's text input while
 /// another app is frontmost. Popups are non-activating panels — Hyper+S
-/// never activates kitchen-sink — and AppKit only routes Cmd edit keys
+/// never activates bansho — and AppKit only routes Cmd edit keys
 /// through the Edit menu of the *active* app, so without this they did
 /// nothing in the Create File paste box, Text to Table, the palette
 /// search, … (rule 1). Sent straight to the first responder: any

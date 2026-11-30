@@ -8,7 +8,7 @@
   ],
   "layer_titles": {
     "aerospace": "Global hotkeys (AeroSpace)",
-    "app": "kitchen-sink",
+    "app": "bansho",
     "herdr": "herdr (terminal)",
     "ghostty": "Ghostty",
     "vim": "nvim ([settings-hub] vim-init)"

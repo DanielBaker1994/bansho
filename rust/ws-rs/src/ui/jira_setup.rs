@@ -1,5 +1,5 @@
 //! The Jira **Connection / Setup** form (was `JiraSetupWindow` in
-//! `kitchen_sink.swift`): Site / Email / Token / Projects-in-scope /
+//! `bansho.swift`): Site / Email / Token / Projects-in-scope /
 //! Max-results, Test Connection (`jira_api.py --detect-auth`), Copy curl
 //! (`jira_api.py --curl --myself`) and Save & Enable (`jira_config.py --save`
 //! + `--team-set project_keys`). It is embedded **inline** in the Jira Config

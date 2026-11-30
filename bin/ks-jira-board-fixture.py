@@ -11,7 +11,7 @@ Nothing here touches the network; `bin/ks-mcp-sandbox.sh start` calls it.
 Writes under <home>:
   jira/cache/board_catalog.json                  boards + sprints
   jira/cache/boards.json                         board 1's column spec
-  .cache/kitchen-sink/jira_boards/board-1.json   board 1's issues
+  .cache/bansho/jira_boards/board-1.json   board 1's issues
   jira/config.json                               pinnedBoards/pinnedBoardViews
 """
 from __future__ import annotations
@@ -97,7 +97,7 @@ def main() -> int:
     write(os.path.join(cache, "board_catalog.json"), CATALOG)
     write(os.path.join(cache, "boards.json"), BOARDS)
     write(
-        os.path.join(home, ".cache", "kitchen-sink", "jira_boards", "board-1.json"),
+        os.path.join(home, ".cache", "bansho", "jira_boards", "board-1.json"),
         ISSUES,
     )
     write(

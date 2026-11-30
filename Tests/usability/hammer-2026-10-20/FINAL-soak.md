@@ -43,4 +43,4 @@ Perturbations every 5th cycle, each cycle after them still passed: sidebar click
 ## 2c
 Untitled-20.md copied to 3000 lines. G (0.38 s incl. key send), gg, Ctrl+D x12, wheel scroll, edits at top (real keys), middle (line 1500, via RPC normal!), bottom (`obash`+Tab at line 3001: popup shown, expanded to 3003 lines). No lag noted. Shots F-big-mid.png, F-big-end.png.
 ## 2d
-Untitled-19.md (relative image). Each of 5 cycles: edit in nvim, click pop-out capsule icon, child window appears (1026x859), Cmd+W closes it, `pgrep 'kitchen-sink prose'` empty, main app frontmost. Image (red box) rendered and all 5 edits reflected in cycle 5 (shots/F-popout-5.png).
+Untitled-19.md (relative image). Each of 5 cycles: edit in nvim, click pop-out capsule icon, child window appears (1026x859), Cmd+W closes it, `pgrep 'bansho prose'` empty, main app frontmost. Image (red box) rendered and all 5 edits reflected in cycle 5 (shots/F-popout-5.png).

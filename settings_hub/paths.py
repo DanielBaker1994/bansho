@@ -20,7 +20,7 @@ def expand(p: str) -> str:
 
 
 def home() -> str:
-    return expand(os.environ.get("WS_HOME") or "~/.config/kitchen-sink")
+    return expand(os.environ.get("WS_HOME") or "~/.config/bansho")
 
 
 def commands_conf() -> str:
@@ -122,14 +122,14 @@ def app_binary() -> str:
     if env:
         return expand(env)
     for base in (ROOT, home()):
-        p = os.path.join(base, "kitchen-sink.app", "Contents", "MacOS", "kitchen-sink")
+        p = os.path.join(base, "bansho.app", "Contents", "MacOS", "bansho")
         if os.path.exists(p):
             return p
-    return os.path.join(home(), "kitchen-sink.app", "Contents", "MacOS", "kitchen-sink")
+    return os.path.join(home(), "bansho.app", "Contents", "MacOS", "bansho")
 
 
 def cache_dir() -> str:
-    d = expand(os.environ.get("WS_SETTINGS_CACHE") or "~/.cache/kitchen-sink")
+    d = expand(os.environ.get("WS_SETTINGS_CACHE") or "~/.cache/bansho")
     os.makedirs(d, exist_ok=True)
     return d
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ks-mcp — a minimal MCP server (legacy stdio JSON-RPC) over the kitchen-sink
+"""ks-mcp — a minimal MCP server (legacy stdio JSON-RPC) over the bansho
 daemon socket.
 
 Thin v1 surface (deliberately small; the Python cold path stays out):
@@ -35,7 +35,7 @@ import os
 import socket
 import sys
 
-SERVER_NAME = "kitchen-sink"
+SERVER_NAME = "bansho"
 SERVER_VERSION = "1.0.0"
 
 # Legacy handshake revisions we accept; anything else gets our latest.
@@ -84,7 +84,7 @@ RAW_HELP = (
     "- `screenshot` — capture the real screen; args `-g`/`--print-geometry` for "
     "geometry, `-r`/`--raw` for a raw PNG; interactive forms come up in the app.\n"
     "- `pane-shot` — capture a live window/pane to a PNG on disk (args per "
-    "`kitchen-sink pane-shot --help`).\n"
+    "`bansho pane-shot --help`).\n"
     "- `window-shot` — capture the daemon's own shared window to a PNG with no "
     "overlay: args `--view <view>` (open it first), `--out <path.png>` (default "
     "a temp file), `--scale 1|2`. Replies the saved path.\n"
@@ -173,7 +173,7 @@ DAEMON_READ_MAX = 2048
 
 def daemon_down_message(path: str) -> str:
     return (
-        f"kitchen-sink daemon not answering at {path} "
+        f"bansho daemon not answering at {path} "
         "(start the app or use bin/ks-mcp-sandbox.sh)"
     )
 
@@ -404,7 +404,7 @@ class Server:
             {
                 "name": "ks_state",
                 "description": (
-                    "Read the kitchen-sink daemon's full state JSON. Call ks_help for the field guide.\n"
+                    "Read the bansho daemon's full state JSON. Call ks_help for the field guide.\n"
                     "(view, visible, views.<view>.shown/key/terminal, panes, palette, …)."
                 ),
                 "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -416,7 +416,7 @@ class Server:
             "Send an allow-listed raw socket verb: `screenshot` (args like `-g` "
             "for geometry or `-r` for a raw PNG; interactive forms come up in the "
             "app), `screenshot-permission` (granted/denied), `pane-shot` "
-            "(args per `kitchen-sink pane-shot --help`), `window-shot` (capture "
+            "(args per `bansho pane-shot --help`), `window-shot` (capture "
             "the daemon's own shared window: `--view <view>`, `--out <path.png>`, "
             "`--scale 1|2`; replies the saved path). WARNING: `screenshot` "
             "and `pane-shot` capture the real screen; `window-shot` captures only "
@@ -508,7 +508,7 @@ class Server:
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
                 "instructions": (
-                    f"kitchen-sink socket bridge at {self.sock} ({mode}). "
+                    f"bansho socket bridge at {self.sock} ({mode}). "
                     "ks_state reads state; ks_do runs `do:` verbs; ks_raw sends "
                     "allow-listed raw verbs; ks_help is an offline guide (do: "
                     "actions, raw verbs, state fields) that needs no daemon. Point "
@@ -604,7 +604,7 @@ def serve(server: Server):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="ks-mcp",
-        description="Minimal MCP (legacy stdio JSON-RPC) bridge to the kitchen-sink daemon socket.",
+        description="Minimal MCP (legacy stdio JSON-RPC) bridge to the bansho daemon socket.",
     )
     parser.add_argument(
         "--socket",

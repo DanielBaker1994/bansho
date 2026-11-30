@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>dev.danielbaker.kitchen-sink.quick</string>
+    <string>dev.danielbaker.bansho.quick</string>
     <!-- Keeps the quick agent running from login on. It owns the Hyper+S /
          Hyper+X / Hyper+/ hotkeys itself (RegisterEventHotKey), so with no
          agent there are no hotkeys: KeepAlive restarts it when it exits.

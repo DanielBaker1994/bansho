@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ks-drive — drive the kitchen-sink app inside the test VM by hand, one command per call.
+# ks-drive — drive the bansho app inside the test VM by hand, one command per call.
 # Host-side wrapper over `bin/ks-vm ssh` + Tests/drive.py (which runs in the guest).
 # KS_VM picks the VM (default ks-test); `bin/ks-vm sync` must have copied the build in.
 #

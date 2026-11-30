@@ -1,4 +1,4 @@
-//! App host layer (mirrors `kitchen_sink.swift` top-level + `main.swift`).
+//! App host layer (mirrors `bansho.swift` top-level + `main.swift`).
 
 // Modules moved to `ks-core` are re-exported so `crate::<mod>::…` paths stay valid;
 // not every re-export is used by every target.

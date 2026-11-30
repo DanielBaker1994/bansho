@@ -57,7 +57,7 @@ ws_cmd_build() {
         export WS_BUILD_ONLY=1
     fi
     ws_permissions_ensure
-    exec "$WS_ROOT/bin/kitchen_sink.sh" window
+    exec "$WS_ROOT/bin/bansho.sh" window
 }
 
 ws_ensure_signing_identity() {
@@ -199,7 +199,7 @@ ws_permissions_fix() {
     echo "  \342\234\224 signed with '$SIGN_ID'"
 
     ws_kill_app; sleep 1
-    "$WS_ROOT/bin/kitchen_sink.sh" window >/dev/null 2>&1 &
+    "$WS_ROOT/bin/bansho.sh" window >/dev/null 2>&1 &
     open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
     echo; echo "\342\234\224 done — press Hyper+X and click Allow once (quit + reopen the app if it still complains)."
 }
@@ -359,7 +359,7 @@ PY
 
 ws_fake_jira() {
     local ROOT="$WS_ROOT"
-    local FAKE_DIR="$HOME/.cache/kitchen-sink/jira_fake"
+    local FAKE_DIR="$HOME/.cache/bansho/jira_fake"
     local ORIG="$FAKE_DIR/sources.orig"
 
     _fj_conf() {
@@ -379,11 +379,11 @@ PY
         local n="${2:-20000}" cur
         mkdir -p "$FAKE_DIR"
         cur="$(_fj_conf get)"
-        [ -f "$ORIG" ] || [ "$cur" = "~/.cache/kitchen-sink/jira_fake" ] || printf '%s' "$cur" >"$ORIG"
+        [ -f "$ORIG" ] || [ "$cur" = "~/.cache/bansho/jira_fake" ] || printf '%s' "$cur" >"$ORIG"
         rm -f "$FAKE_DIR"/bench-*.json
         python3 "$ROOT/jira/fake_jira_tab.py" "$FAKE_DIR/bench-$n.json" --count "$n" \
             || ws_die "could not write the fake tab"
-        _fj_conf set "~/.cache/kitchen-sink/jira_fake" || ws_die "could not point [jira] sources at the fake tab"
+        _fj_conf set "~/.cache/bansho/jira_fake" || ws_die "could not point [jira] sources at the fake tab"
         echo "Jira window now reads $FAKE_DIR; 'ws fake jira stop' switches back"
         ;;
     stop)

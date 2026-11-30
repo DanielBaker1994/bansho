@@ -5,7 +5,7 @@ _sl_self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="${ROOT:-$_sl_self}"
 [ -f "$ROOT/install.conf" ] && . "$ROOT/install.conf"
 LINK_ROOT="${WS_LINK_ROOT:-$ROOT}"
-WS_HOME_DEFAULT="${WS_HOME_DEFAULT:-$HOME/.config/kitchen-sink}"
+WS_HOME_DEFAULT="${WS_HOME_DEFAULT:-$HOME/.config/bansho}"
 
 command -v ok   >/dev/null 2>&1 || ok()   { printf '\033[32m  \342\234\224 %s\033[0m\n' "$*"; }
 command -v fail >/dev/null 2>&1 || fail() { printf '\033[31m  \342\234\230 %s\033[0m\n' "$*"; }
@@ -90,7 +90,7 @@ _sl_repair() {
 validate_sym_links() {
     local mode="${1:-prompt}"
     _ws_build_manifest
-    step "symlinks (kitchen-sink)"
+    step "symlinks (bansho)"
     info "configs = $LINK_ROOT/config"
     local i t s st bad=0 total=0
     local -a bad_idx=()

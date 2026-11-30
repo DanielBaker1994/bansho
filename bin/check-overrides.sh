@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# check-overrides.sh — report the ONE folder kitchen-sink reads personal
+# check-overrides.sh — report the ONE folder bansho reads personal
 # config from, and what is in it.
 #
 # The folder is pylib/paths.json `configDir` (or $WS_CONFIG_DIR); default
-# ~/.config/kitchen-sink-local. It holds:
+# ~/.config/bansho-local. It holds:
 #   commands.toml          override — any [section] key here wins over the
 #                          repo's commands.toml (the full default/backup)
 #   files-favorites.json   the Files sidebar's pinned folders
@@ -15,7 +15,7 @@
 #   check-overrides.sh --offer   also offer to set the folder up: create it
 #                                with a starter commands.toml, and move/copy
 #                                files still in the old places (~/.config/jira,
-#                                ~/.config/confluence, ~/.cache/kitchen-sink/
+#                                ~/.config/confluence, ~/.cache/bansho/
 #                                files-favorites.json). Asks on a terminal;
 #                                without one it prints the commands instead.
 #                                Never overwrites a file already in the folder.
@@ -24,7 +24,7 @@ OFFER=""; [ "${1:-}" = "--offer" ] && OFFER=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BASE="${WS_COMMANDS_CONF:-$ROOT/commands.toml}"
 DIR="$(python3 -c "import sys; sys.path.insert(0, '$ROOT/pylib'); import jira_paths; print(jira_paths.CONFIG_DIR)" 2>/dev/null)"
-[ -n "$DIR" ] || DIR="${WS_CONFIG_DIR:-$HOME/.config/kitchen-sink-local}"
+[ -n "$DIR" ] || DIR="${WS_CONFIG_DIR:-$HOME/.config/bansho-local}"
 t() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 row() { # label path
     if [ -e "$2" ]; then printf '  ✔ %-22s %s\n' "$1" "$(t "$2")"
@@ -66,7 +66,7 @@ if [ -n "$OFFER" ]; then
     fi
     if [ -d "$DIR" ] && [ ! -e "$DIR/commands.toml" ]; then
         cat > "$DIR/commands.toml" <<STUB
-# Personal overrides for kitchen-sink (machine-local, not in the repo).
+# Personal overrides for bansho (machine-local, not in the repo).
 # Any [section] key set here wins over the same key in
 # $(t "$BASE"), which stays the full default/backup.
 # Example — the Files sidebar's pinned folders:
@@ -81,7 +81,7 @@ STUB
     if [ -d "$HOME/.config/confluence" ]; then
         for f in "$HOME/.config/confluence/"*; do [ -e "$f" ] && offer "$f" "$DIR/confluence/$(basename "$f")"; done
     fi
-    offer "$HOME/.cache/kitchen-sink/files-favorites.json" "$DIR/files-favorites.json"
+    offer "$HOME/.cache/bansho/files-favorites.json" "$DIR/files-favorites.json"
     rmdir "$HOME/.config/jira" "$HOME/.config/confluence" 2>/dev/null
     echo
 fi

@@ -1,6 +1,6 @@
 ---
 name: ui-check
-description: Verify a kitchen-sink UI change in seconds by querying the running daemon's state over its socket (views, frames, focus, tabs) instead of running the slow UI suite. Use after ./ws build when a change affects the shared window, views, or focus.
+description: Verify a bansho UI change in seconds by querying the running daemon's state over its socket (views, frames, focus, tabs) instead of running the slow UI suite. Use after ./ws build when a change affects the shared window, views, or focus.
 ---
 
 # ui-check — verify UI behavior through the daemon socket

@@ -1,6 +1,6 @@
 ---
 
-name: kitchen-sink
+name: bansho
 description: A keyboard-summoned card dressed in your terminal theme — one window, many tools, layered like a tmux status bar.
 colors:
   base: "#24273A"
@@ -115,13 +115,13 @@ components:
     rounded: "{rounded.pill}"
 ---
 
-# Design System: kitchen-sink
+# Design System: bansho
 
 ## Overview
 
 **Creative North Star: "The Terminal Card"**
 
-kitchen-sink is a floating card that wears your terminal theme.
+bansho is a floating card that wears your terminal theme.
 Surfaces are stacked like a tmux or Catppuccin port, deepest first: the
 header strip is the darkest band (crust), toolbars, tab strips and input
 wells sit one step in (mantle), the card is the base, and raised controls
@@ -235,7 +235,7 @@ a bigger size. Sizes stay on the scale above.
 A card of a fixed, shared frame (`PopupWindow.baseFrame`). Every view of
 the shared window uses the same rect, so switching views never resizes the
 window. From top to bottom: a 30 pt drag
-header (✕, kitchen-sink icon, view-switcher icons at 26 pt with 2 pt gaps,
+header (✕, bansho icon, view-switcher icons at 26 pt with 2 pt gaps,
 a centred title, and right-hand buttons), then a mantle tab strip or
 toolbar, then the content. Content is lists of 30 pt rows inset 4 × 1 pt,
 master–detail splits (Jira Config, AI), or a filter box over a
@@ -310,7 +310,7 @@ Edge header.
 - **Tables:** hairline row separators, mantle header, `jiraCellTone` cells.
 
 ### Header (signature)
-- The crust band with ✕, the kitchen-sink app icon, view-switcher icons
+- The crust band with ✕, the bansho app icon, view-switcher icons
   (the current one on an accent chip), dim 9 pt meta, and a centred title.
 - **Header Style** (`[app] header-style`), app-wide, is built only from
   header, accent and accent2: Flat (hairline), Accent Edge (2 pt accent

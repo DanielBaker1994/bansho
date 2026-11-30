@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ks-mcp tests (bin/ks-mcp.py) against a FAKE kitchen-sink daemon.
+"""ks-mcp tests (bin/ks-mcp.py) against a FAKE bansho daemon.
 
     python3 -B Tests/test_ks_mcp.py
     make test SUITE=mcp
@@ -259,7 +259,7 @@ class Handshake(McpTestCase):
         })
         res = init["result"]
         self.assertEqual(res["protocolVersion"], "2025-11-25")
-        self.assertEqual(res["serverInfo"], {"name": "kitchen-sink", "version": "1.0.0"})
+        self.assertEqual(res["serverInfo"], {"name": "bansho", "version": "1.0.0"})
         self.assertEqual(res["capabilities"], {"tools": {"listChanged": False}})
         self.assertIn(path, res["instructions"])  # names the socket it points at
 

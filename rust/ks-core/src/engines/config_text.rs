@@ -2,7 +2,7 @@
 //!
 //! The codec lives in `pylib/config_text.py`; this is a thin forward to the
 //! `config.*` helper methods. `configDecodedLines` / `configSectionEntries`
-//! cache the decoded JSON under `~/.cache/kitchen-sink/config-<fnv>.json`
+//! cache the decoded JSON under `~/.cache/bansho/config-<fnv>.json`
 //! (FNV-1a 64 over the inputs), exactly like the Swift facade.
 
 use serde_json::{json, Value};
@@ -33,7 +33,7 @@ fn helper_call(method: &str, params: Value, timeout_secs: u64) -> Option<Value> 
 
 fn cache_dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".cache/kitchen-sink")
+    PathBuf::from(home).join(".cache/bansho")
 }
 
 fn cache_key(parts: &[&str]) -> String {

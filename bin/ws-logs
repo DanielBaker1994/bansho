@@ -175,7 +175,7 @@ cleanup_old_logs() {
         "$HOME/.cache/confluence/debug.log"
         "$HOME/.cache/confluence/curl.log"
         "$HOME/.cache/notifications/poll.log"
-        "$HOME/.cache/kitchen-sink/settings-hub.log"
+        "$HOME/.cache/bansho/settings-hub.log"
     )
     
     cleaned=0

@@ -1393,10 +1393,13 @@ pub fn screen_capture_permitted() -> bool {
 }
 
 /// Fill the ScreenCaptureKit display cache on a background thread so the first
-/// Hyper+X skips the window enumeration. No-op without Screen Recording.
+/// Hyper+X skips the window enumeration. Without Screen Recording it only requests access.
 #[cfg(target_os = "macos")]
 pub fn prewarm_capture() {
     if !screen_capture_permitted() {
+        // Without a request macOS never lists the app under Screen Recording; ask at
+        // start so it shows up there (untoggled) instead of needing the + button.
+        request_screen_capture_access();
         return;
     }
     let _ = std::thread::Builder::new()
@@ -1460,12 +1463,12 @@ impl WindowShotArgs {
                 }
                 "-h" | "--help" => {
                     return Err(CaptureError::new(format!(
-                        "usage: kitchen-sink {WINDOW_SHOT_USAGE}"
+                        "usage: bansho {WINDOW_SHOT_USAGE}"
                     )))
                 }
                 _ => {
                     return Err(CaptureError::new(format!(
-                        "unknown argument {w}\nusage: kitchen-sink {WINDOW_SHOT_USAGE}"
+                        "unknown argument {w}\nusage: bansho {WINDOW_SHOT_USAGE}"
                     )))
                 }
             }
@@ -1623,7 +1626,7 @@ impl Default for ShotHistory {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
         ShotHistory {
-            dir: format!("{home}/.cache/kitchen-sink/screenshots"),
+            dir: format!("{home}/.cache/bansho/screenshots"),
         }
     }
 }
@@ -1737,7 +1740,7 @@ fn now_stamp() -> String {
 pub const PIN_MARGIN: f64 = 6.0;
 
 /// `[screenshot] history-dir` default: the Recents folder.
-pub const DEFAULT_HISTORY_DIR: &str = "~/.cache/kitchen-sink/screenshots";
+pub const DEFAULT_HISTORY_DIR: &str = "~/.cache/bansho/screenshots";
 
 /// The folder Hyper+X captures are kept in (`[screenshot] history-dir`),
 /// absolute. What the Files sidebar's "Screenshots" pin opens.
@@ -8581,7 +8584,7 @@ mod pin_window {
             if png.is_empty() {
                 return;
             }
-            let dir = std::env::temp_dir().join("kitchen-sink-drag");
+            let dir = std::env::temp_dir().join("bansho-drag");
             let _ = std::fs::create_dir_all(&dir);
             let name = format!("Screenshot {}.png", super::ShotFiles::expand("%F at %H.%M.%S"));
             let path = dir.join(name);
@@ -9889,8 +9892,8 @@ impl ScreenshotController {
         };
         ScreenshotController {
             config: ScreenshotConfig::default(),
-            state_path: format!("{home}/.cache/kitchen-sink/screenshot-state.json"),
-            history: ShotHistory::new(format!("{home}/.cache/kitchen-sink/screenshots")),
+            state_path: format!("{home}/.cache/bansho/screenshot-state.json"),
+            history: ShotHistory::new(format!("{home}/.cache/bansho/screenshots")),
             screens: Vec::new(),
             session: None,
             pins: Vec::new(),

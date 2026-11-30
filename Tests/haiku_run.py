@@ -46,7 +46,7 @@ AREAS = {
               "or overlapping text, misaligned controls, unreadable contrast, missing focus indication, empty states with no hint",
 }
 
-BRIEF = """You are testing the kitchen-sink macOS app (a keyboard-driven files/jira workspace) by
+BRIEF = """You are testing the bansho macOS app (a keyboard-driven files/jira workspace) by
 USING it like a real person, inside a test VM. Area: {area}.
 
 Your only way to act is the shell command `bin/ks-drive` (run from the repo root); it talks to the app in

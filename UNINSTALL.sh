@@ -18,7 +18,7 @@ ok()   { printf "${GREEN}  ✔ %s${RESET}\n" "$*"; }
 warn() { printf "${YELLOW}  ! %s${RESET}\n" "$*"; }
 step() { printf "\n${CYAN}== %s ==${RESET}\n" "$*"; }
 
-printf "${CYAN}== Uninstalling the kitchen sink ==${RESET}\n"
+printf "${CYAN}== Uninstalling the bansho ==${RESET}\n"
 
 step "stopping brew services ($BREW_SERVICES)"
 for svc in $BREW_SERVICES; do
@@ -33,7 +33,7 @@ ok "daemon stopped"
 
 step "removing the quick agent login item"
 "$ROOT/bin/quick-agent.sh" uninstall >/dev/null 2>&1 || true
-rm -f "${QUICK_AGENT_PLIST:-$HOME/Library/LaunchAgents/dev.danielbaker.kitchen-sink.quick.plist}"
+rm -f "${QUICK_AGENT_PLIST:-$HOME/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist}"
 ok "quick agent login item removed"
 
 step "removing the jira poll launchd agent"

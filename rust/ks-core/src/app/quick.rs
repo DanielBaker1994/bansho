@@ -1,4 +1,4 @@
-//! The quick agent (`kitchen-sink quick`): a small resident process that owns
+//! The quick agent (`bansho quick`): a small resident process that owns
 //! Hyper+S (the palette) and Hyper+X (screenshot) so both work with the main
 //! app not running.
 //!
@@ -12,7 +12,7 @@
 //!
 //! Palette picks: the tools it owns (Find Recent Files, Create File, Text to
 //! Table, Pretty Print, Find Window) open locally, everything else is forwarded to the main daemon's socket
-//! (cold-starting it through `bin/kitchen_sink.sh` when nothing answers).
+//! (cold-starting it through `bin/bansho.sh` when nothing answers).
 //!
 //! The pure half (verbs, pick routing, palette rows, the socket handler) is
 //! platform independent and unit tested; the AppKit half is `appkit`.
@@ -50,7 +50,7 @@ pub fn launch_verb(message: &str) -> Option<LaunchVerb> {
     }
 }
 
-/// The startup action of `kitchen-sink quick [ACTION]`.
+/// The startup action of `bansho quick [ACTION]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartAction {
     None,
@@ -136,7 +136,7 @@ pub fn pick_keeps_app(id: &str) -> bool {
     matches!(id, "window" | "files" | "jira" | "confluence" | "ai" | "jira-config")
 }
 
-/// The `bin/kitchen_sink.sh` mode that cold-starts the main app when a
+/// The `bin/bansho.sh` mode that cold-starts the main app when a
 /// forwarded message finds nothing listening.
 pub fn cold_start_mode(message: &str) -> &'static str {
     match message {
@@ -149,7 +149,7 @@ pub fn cold_start_mode(message: &str) -> &'static str {
 }
 
 /// Deliver `message` to the main daemon; with no listener, cold-start it
-/// (`script` = `bin/kitchen_sink.sh`, LaunchServices for TCC) in the mode that
+/// (`script` = `bin/bansho.sh`, LaunchServices for TCC) in the mode that
 /// matches. Returns `true` when the daemon took the message.
 pub fn forward_to_main(notes_sock: &str, script: &str, message: &str) -> bool {
     if crate::app::cli::send_launch_message(notes_sock, message) {
@@ -947,7 +947,7 @@ mod appkit {
 
         fn forward(&self, msg: &str) {
             let sock = self.paths.notes_socket_path();
-            let script = format!("{}/bin/kitchen_sink.sh", self.paths.asset_dir());
+            let script = format!("{}/bin/bansho.sh", self.paths.asset_dir());
             let msg = msg.to_string();
             std::thread::spawn(move || {
                 let delivered = forward_to_main(&sock, &script, &msg);
@@ -2324,14 +2324,14 @@ label = "AI"
         let dir = std::env::temp_dir().join(format!("ks-quick-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let tmp = format!("{}/", dir.display());
-        let p = crate::app::paths::Paths::resolve_at("/x/kitchen-sink", None, Some(&tmp), Some("/h"));
+        let p = crate::app::paths::Paths::resolve_at("/x/bansho", None, Some(&tmp), Some("/h"));
         // Two locks (main + quick) coexist; each excludes only a second of itself.
         let main_lock = DaemonLock::try_acquire(format!("{}.lock", p.notes_socket_path())).expect("main lock");
         let quick_lock = DaemonLock::try_acquire(p.quick_lock_path()).expect("quick lock beside the main one");
         assert!(DaemonLock::try_acquire(p.quick_lock_path()).is_none(), "a second agent is refused");
         drop((main_lock, quick_lock));
         // The default $TMPDIR path fits sockaddr_un's 103 bytes.
-        let long = crate::app::paths::Paths::resolve_at("/x/kitchen-sink", None, Some("/var/folders/zz/abcdefghijklmnopqrstuvwxyz012345/T/"), Some("/h"));
+        let long = crate::app::paths::Paths::resolve_at("/x/bansho", None, Some("/var/folders/zz/abcdefghijklmnopqrstuvwxyz012345/T/"), Some("/h"));
         assert!(long.quick_socket_path().len() < 104, "{}", long.quick_socket_path());
         let _ = std::fs::remove_dir_all(&dir);
     }

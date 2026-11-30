@@ -28,11 +28,11 @@ desktop (AppKit, Human Interface Guidelines for macOS), never web or mobile.
 
 **Name.** The product is **Bansho** (canonical since Nov 21, 2026): every
 name a user sees says Bansho (bundle display name, status menu, About,
-palette row, tooltips). **kitchen-sink** is the technical name and stays on
-purpose: the repo, the executable and bundle (`kitchen-sink.app`), the bundle
-id `dev.danielbaker.kitchen-sink` (TCC grants hang off it), the CLI, the
-config and cache paths (`~/.config/kitchen-sink`, `~/.cache/kitchen-sink`) and
-the sockets. Write Bansho in user-facing text and kitchen-sink for code,
+palette row, tooltips). **bansho** is the technical name and stays on
+purpose: the repo, the executable and bundle (`bansho.app`), the bundle
+id `dev.danielbaker.bansho` (TCC grants hang off it), the CLI, the
+config and cache paths (`~/.config/bansho`, `~/.cache/bansho`) and
+the sockets. Write Bansho in user-facing text and bansho for code,
 paths and commands.
 
 Bansho puts the tools a keyboard-driven developer reaches for all day
@@ -47,7 +47,7 @@ context, and always does what the keyboard expects.
 In priority order:
 
 1. **Hyper+S and Hyper+X are the product.** They belong to the quick agent, a
-   small resident process (`kitchen-sink quick`) that works with the main app
+   small resident process (`bansho quick`) that works with the main app
    not running and starts at login. A warm press is one socket write; speed
    and focus behaviour here come before anything else.
 2. **Keyboard speed and reliability.** Esc, edit shortcuts and focus hand-back
@@ -69,7 +69,7 @@ In priority order:
 - Lives alongside Ghostty plus herdr panes, nvim, Webex, Outlook, and a
   corporate Jira and Confluence (Server/DC or Cloud).
 - Configured through `commands.toml` plus a personal override in
-  `~/.config/kitchen-sink-local/` (hand-edited or through the ws-settings
+  `~/.config/bansho-local/` (hand-edited or through the ws-settings
   TUI). Themes, presets and header styles switch live.
 - Installed two ways: from the repo checkout (`make` / `make install`) or from the DMG
   (everyone else; `make dmg`). The hotkeys
@@ -80,11 +80,10 @@ In priority order:
 ## Capabilities and Constraints
 
 - **Quick agent (Hyper+S / Hyper+X):** the palette (`[app] palette`: Find
-  Recent Files, Create File, Text to Table, Pretty Print, Pane Shot (shown only
-  with herdr installed), Find Window PID); the screenshot overlay and editor
+  Recent Files, Create File, Text to Table, Pretty Print, Find Window PID); the screenshot overlay and editor
   (Copy Text with QR codes, merge several pictures, record,
-  retake, recents); pane-shot (a terminal pane with its scrollback as a
-  picture); Find Recent Files (a file browser with the same actions as the
+  retake, recents); the `pane-shot` CLI verb (a terminal pane with its scrollback as a
+  picture, not in the palette); Find Recent Files (a file browser with the same actions as the
   main Files view).
 - **Main app:** the shared window's views (Files with Recent / Arrived, Jira
   lists / detail / releases / config, Confluence search, AI), health checks,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# ks-mcp — minimal MCP server (legacy stdio JSON-RPC) over the kitchen-sink
+# ks-mcp — minimal MCP server (legacy stdio JSON-RPC) over the bansho
 # daemon socket. Registered in opencode.json under `mcp.servers`; also usable
 # by hand:
 #

@@ -1,6 +1,6 @@
 //! `JiraPoll` + `toggleJiraPoll` / `enableJiraChecked` / `setJiraEnabled` /
-//! `syncJiraLaunchAgent` (kitchen_sink.swift): turning the Jira poller on and
-//! off from `kitchen-sink jira-poll on|off|toggle` and the launchd agent that
+//! `syncJiraLaunchAgent` (bansho.swift): turning the Jira poller on and
+//! off from `bansho jira-poll on|off|toggle` and the launchd agent that
 //! runs `jira_poll.py` every minute.
 
 use crate::app::config;

@@ -1,4 +1,4 @@
-# kitchen-sink Makefile
+# bansho Makefile
 #
 # Common targets:
 #   make           build, sign with a stable identity, ensure TCC perms, relaunch
@@ -12,7 +12,7 @@
 #   make uninstall remove installed app & LaunchAgents
 #   make help      show this summary
 
-APP_NAME  := kitchen-sink
+APP_NAME  := bansho
 APP_BUNDLE := $(APP_NAME).app
 DIST_APP  := .build/dist/$(APP_BUNDLE)
 INSTALLED := /Applications/$(APP_BUNDLE)
@@ -41,7 +41,7 @@ endif
 all: run
 
 help:
-	@echo "kitchen-sink targets:"
+	@echo "bansho targets:"
 	@echo "  make           build, sign, ensure permissions, and relaunch"
 	@echo "  make build     build & sign without relaunching"
 	@echo "  make install   install self-contained signed app to $(INSTALLED)"
@@ -66,7 +66,7 @@ run: build
 	@open -g "$(APP_BUNDLE)" >/dev/null 2>&1 || true
 
 # Build a self-contained .app bundle, sign it with the stable identity,
-# install to /Applications/kitchen-sink.app, ensure TCC grants, and launch it.
+# install to /Applications/bansho.app, ensure TCC grants, and launch it.
 install: .ensure-sign
 	@SIGN_ID="$(SIGN_ID)" bin/build-app.sh --dist
 	@pkill -f "$(APP_BUNDLE)/Contents/MacOS" 2>/dev/null || true
@@ -74,10 +74,19 @@ install: .ensure-sign
 	@cp -Rp "$(DIST_APP)" "$(INSTALLED)"
 	@xattr -cr "$(INSTALLED)"
 	@codesign --verify --deep --strict "$(INSTALLED)"
+	@# Screen Recording grants go stale when the bundle id / signing identity changes (the entry
+	@# stays listed but fails). Clear it automatically exactly when the code requirement changed.
+	@bash -c '. bin/lib.sh; req="$$(codesign -d -r- "$(INSTALLED)" 2>&1 | sed -n "s/^designated => //p")"; \
+	  f=.build/last-designated-req; \
+	  if [ "$$req" != "$$(cat $$f 2>/dev/null)" ]; then tccutil reset ScreenCapture "$$BUNDLE_ID" >/dev/null 2>&1; \
+	    printf "%s" "$$req" > $$f; touch .build/screen-grant-needed; fi'
 	@bash -c '. bin/lib.sh && bin/grant-permissions.sh "$$BUNDLE_ID" "$(INSTALLED)" >/dev/null 2>&1 || true'
-	@open -n -g "$(INSTALLED)" --args quick >/dev/null 2>&1 || true
+	@QUICK_AGENT_APP="$(INSTALLED)" bin/quick-agent.sh install >/dev/null 2>&1 || true
 	@open -g "$(INSTALLED)" >/dev/null 2>&1 || true
 	@echo "installed $(INSTALLED)"
+	@if [ -f .build/screen-grant-needed ]; then rm .build/screen-grant-needed; \
+	  echo "Screen Recording reset: enable bansho in the pane that just opened (once)."; \
+	  open "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"; fi
 
 uninstall:
 	@./UNINSTALL.sh

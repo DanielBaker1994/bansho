@@ -1,4 +1,4 @@
-# AGENTS.md — kitchen-sink agent context
+# AGENTS.md — bansho agent context
 
 Current, authoritative agent context for this repo. Docs drift; **the code is
 truth**. Grep a symbol, then read ~60 lines around it. `rust/ws-rs/src/app/host.rs`
@@ -7,7 +7,7 @@ deep-detail doc is in git history (`git log -- AGENT_CONTEXT.md`).
 
 ## What this is (overview)
 
-kitchen-sink is a single-instance macOS app — **Rust + AppKit via objc2**
+bansho is a single-instance macOS app — **Rust + AppKit via objc2**
 (`rust/`, cargo workspace) — that runs as a hotkey-driven daemon: hotkeys / CLI
 launches talk to it over a Unix socket (`$TMPDIR/ws-notes.sock`, lock file beside
 it), and one **shared window** hosts the views — files, jira, confluence,
@@ -21,7 +21,7 @@ decision; don't bring it back.
 
 **Two processes.** The shared-window app above is the *main* app. Hyper+S (the
 palette) and Hyper+X (screenshot) are owned by a small separate resident
-process, the **quick agent** (`kitchen-sink quick`, see "Quick agent" below), so
+process, the **quick agent** (`bansho quick`, see "Quick agent" below), so
 both work with the main app not running.
 
 History: the app was Swift until the Phase-4 cutover (Oct 2026); the Rust
@@ -45,7 +45,7 @@ in Nov 2026 by owner decision.
    `<leader>mds` style, `<leader>mdi` snippets). The socket keeps its old name `ws-notes.sock`.)
 3. **Config over code.** User-facing strings, sizes, and paths live in
    `commands.toml`; prefer a config change over a hard-coded one.
-4. **Git only in this repo** (`/Users/danielbaker/.config/kitchen-sink`).
+4. **Git only in this repo** (`/Users/danielbaker/.config/bansho`).
    Never stage/commit/change `.git` in a `.bak` copy, backup, or duplicate.
    Verify with `git rev-parse --show-toplevel` before git commands.
 5. **Transient overlays own the keyboard.** Popovers/pickers take key focus on
@@ -73,7 +73,7 @@ make doctor                 # full-stack health check (jira/jira-doctor.sh)
 make check                  # preflight this Mac (bin/preflight.sh)
 make perms                  # fix/reset signing identity & TCC permissions
 make links                  # ~/.config symlinks
-make home                   # ~/.config/kitchen-sink home status
+make home                   # ~/.config/bansho home status
 make help                   # list all targets
 ```
 
@@ -81,17 +81,17 @@ make help                   # list all targets
 identity — Developer ID Application if present, else auto-creates/trusts the
 local `kitchen-sink codesign` cert — strips xattrs, signs with
 `entitlements.plist`, ensures TCC grants, then relaunches via
-`bin/kitchen_sink.sh window`):
+`bin/bansho.sh window`):
 `cargo build --release -p ws-rs -p ws-helpers` in `rust/` with
 `CARGO_TARGET_DIR=.build/rust-target`; output is the repo-root
-`kitchen-sink.app` (the path the login item, `kitchen_sink.sh` and the TCC grants
+`bansho.app` (the path the login item, `bansho.sh` and the TCC grants
 use). `make install` builds `--dist` →
-`.build/dist/kitchen-sink.app` with resources per `install.conf` `RESOURCE_*`,
+`.build/dist/bansho.app` with resources per `install.conf` `RESOURCE_*`,
 a rewritten `commands.default.toml` and the AX helpers in
 `Resources/helpers-bin` (`HELPER_BINS`), verifies the signature, and installs it
-to `/Applications/kitchen-sink.app`. **A non-dist build `pkill`s
+to `/Applications/bansho.app`. **A non-dist build `pkill`s
 the running daemon before swapping the binary.** `--stale` exits 0 when a
-rebuild is needed (`kitchen_sink.sh` uses it for build-if-stale). `make clean`
+rebuild is needed (`bansho.sh` uses it for build-if-stale). `make clean`
 stops the daemon and removes `.build/rust-target` (the one cargo tree: builds
 and `make test` share it; there is no `rust/target`), `.build/dist`, and the
 repo-root app bundle. Toolchain:
@@ -115,7 +115,7 @@ were slow and ineffective; do not resurrect them or replace them with more
 bash+sleep automation. Verify UI work with artifacts + screenshots and the
 socket probes below (an unlocked screen is required — AX sees no windows while
 the session is locked). `make test SUITE=install` (`Tests/test_install.sh`: needs
-`.build/dist/kitchen-sink.app`, throwaway `$HOME`) remains.
+`.build/dist/bansho.app`, throwaway `$HOME`) remains.
 
 Fast UI verification (the `ui-check` skill, `.claude/skills/ui-check/SKILL.md`):
 
@@ -136,14 +136,14 @@ Build/test gotchas:
   ScreenCapture for the bundle id, rebuilds, relaunches, and opens System
   Settings — a human must click Allow once. A daemon started straight from a
   shell gets the *shell's* TCC identity; launch through LaunchServices
-  (`open -n -g kitchen-sink.app --args MODE`, or `--env K=V` for test env).
+  (`open -n -g bansho.app --args MODE`, or `--env K=V` for test env).
 - **`borders` daemon:** perturbs window-chrome checks; `brew services stop
   borders` for deterministic UI/chrome assertions, restart after.
 - **`PYTHONDONTWRITEBYTECODE=1` everywhere.** A `__pycache__` inside the signed
   bundle breaks the signature (and TCC); `main.rs` sets it at startup, the
   build strips `__pycache__`, and `bin/ws-settings` runs `python -B`.
 - `WS_PING_ONLY=1 <binary> [MODE]` is the liveness probe (exit 0/1) used by
-  `bin/kitchen_sink.sh` and tests.
+  `bin/bansho.sh` and tests.
 - `WS_HOME` overrides the config home (tests use it); `WS_DEBUG=1` logs the
   launch path to `logs/YYYY_MM_DD/launch.log`; `WS_LOG_DIR` overrides the log
   directory (tests / the MCP sandbox); `WS_JSON_ROOT` / `WS_JSON_TRACE=1`
@@ -155,7 +155,7 @@ Build/test gotchas:
 
 An agent can drive and verify the app over the socket — no computer control:
 
-- **`kitchen-sink headless`** (also `WS_HEADLESS=1` with no argv mode): the daemon binds the socket
+- **`bansho headless`** (also `WS_HEADLESS=1` with no argv mode): the daemon binds the socket
   and runs `state`/`do:`/raw verbs inline on the socket thread with **no AppKit at all** — no
   `NSApplication`, window, menu, status item or Dock presence. `screenshot` and `pane-shot` are
   **refused** (`error: <verb> unavailable in headless mode`, since d21d2b1) so a headless daemon can
@@ -170,7 +170,7 @@ An agent can drive and verify the app over the socket — no computer control:
   nvim's `--listen` socket stays under the 103-byte AF_UNIX limit; with the long path nvim RPC failed.
   `bin/ks-ocr <png>` turns a capture into JSON text lines (+ a blank-pane check) for non-vision agents.
 - **`bin/ks-mcp-sandbox.sh start --gui`** (verified 2026-10-12): launches the real windowed app,
-  isolated like the headless sandbox, via `open -n -g --env … kitchen-sink.app --args show`
+  isolated like the headless sandbox, via `open -n -g --env … bansho.app --args show`
   (LaunchServices, so the bundle's TCC grants apply). The app no longer depends on AeroSpace;
   if you run it as your window manager it may still tile the sandbox window. Proven path: `do:open:files` returns
   real state (windows, `views.*.shown`), and `pane-shot` (raw socket or `ks_raw`) writes a real PNG
@@ -185,7 +185,7 @@ An agent can drive and verify the app over the socket — no computer control:
 - **`bin/ks-vm`**: GUI test runs happen in a headless macOS VM (Tart `ks-test`), never on the owner's
   screen: `bin/ks-vm test [Tests/run_flows.py args]`. See `TESTING.md` §3.0.
 - **`bin/ks-mcp`** (+ `bin/ks-mcp.py`): legacy stdio MCP bridge, registered in `opencode.json`
-  (`kitchen-sink` live = `KS_MCP_READ_ONLY=1`; `kitchen-sink-sandbox` disabled). Tools: `ks_state`,
+  (`bansho` live = `KS_MCP_READ_ONLY=1`; `bansho-sandbox` disabled). Tools: `ks_state`,
   `ks_do` (hidden in read-only), `ks_raw` (`screenshot` | `screenshot-permission` |
   `pane-shot` | `window-shot`); `--list-tools` debugs; tests in `Tests/test_ks_mcp.py` (`make test SUITE=mcp`).
 - Limits: headless proves model/state, **not rendering** — verify visuals with `screenshot -r` /
@@ -208,11 +208,11 @@ macOS only. Linux and Windows support was dropped in Nov 2026 by owner decision
 
 ## Repo layout / code map
 
-`~/.config/kitchen-sink` **is** this git checkout in repo mode. Repo mode
+`~/.config/bansho` **is** this git checkout in repo mode. Repo mode
 (`Paths::is_repo_build`: `commands.toml` + `bin/build-app.sh` beside the
 bundle) reads/writes config and assets here; otherwise `$WS_HOME` or
-`~/.config/kitchen-sink`, assets from `Contents/Resources`. `.build/`,
-`kitchen-sink.app/`, `rust/target/`, `.agents/`, `commands.toml.bak` are
+`~/.config/bansho`, assets from `Contents/Resources`. `.build/`,
+`bansho.app/`, `rust/target/`, `.agents/`, `commands.toml.bak` are
 gitignored.
 
 ### Rust workspace (`rust/`)
@@ -253,7 +253,7 @@ gitignored.
     `hooks::` free functions, never reach for the host.
   - Rule: **never `use` ws-rs from ks-core.** Need something from the main
     daemon? Add a slot to `hooks.rs`.
-- `ws-rs` — the app binary `kitchen-sink` (depends on `ks-core`; objc2 0.6,
+- `ws-rs` — the app binary `bansho` (depends on `ks-core`; objc2 0.6,
   block2, dispatch2, serde, libc; **no tokio** — std threads + a main-thread
   drain timer). The moved modules are re-exported (`pub use ks_core::ui::popup;`
   in `ui/mod.rs`, `use ks_core::platform;` in `main.rs`, ...) so `crate::ui::…`
@@ -262,7 +262,7 @@ gitignored.
   - `main.rs` — one-shots (`help`, `config-schema`, `config-check`),
     `AppInstall::ensure_home`, the CLI client pass, then the daemon
     (`run_daemon`: socket server, NSApplication, status item, daemon UI) and
-    `run_quick` (the entry for `kitchen-sink quick`).
+    `run_quick` (the entry for `bansho quick`).
   - `app/` — `host.rs` (`SwitcherController`: `ControllerInner` slot state
     machine, `state_json`, `do_host_action`, raw verbs, and the `daemon_ui`
     module — the shared host window, key routing, tool panels), plus
@@ -303,7 +303,7 @@ Stable anchors: `SwitcherController`, `ControllerInner`, `state_with_registry`,
 root); `Tests/` (Python tests,
 `test_install.sh`); `config/` (launchd plist, `paths.ignore`; `CONFIG_DIRS` is empty — the
 owner's window-manager setup (aerospace.toml, bordersrc, `monitors.sh`) lives in `~/.dotfiles` and
-kitchen-sink does not depend on it); `rules/` (AI rule markdown),
+bansho does not depend on it); `rules/` (AI rule markdown),
 `templates/`, `samples/`,
 `.claude/skills/` (repo skills incl.
 `ui-check`; `.agents/` is gitignored).
@@ -326,7 +326,7 @@ them to the Rust module of the same name.
 a daemon already holding `<socket>.lock` gets the message forwarded
 (`reload`/`restart` print the JSON reply, `screenshot
 --raw` blocks on the reply, `pane-shot` prints the saved path); a cold hotkey
-start (not from launchd) `exec`s `bin/kitchen_sink.sh MODE` so LaunchServices
+start (not from launchd) `exec`s `bin/bansho.sh MODE` so LaunchServices
 launches the bundle (TCC). Otherwise the process takes the lock and becomes the
 daemon: socket server thread, `NSApplication` + main menu + status item, and
 the daemon UI (`install_daemon_ui`: a 30 ms main-thread timer drains the
@@ -380,21 +380,21 @@ Copy Text join wide-gapped blocks on a row with a tab so tables keep columns.
 **Hyper+S / Hyper+X live in the quick agent** (below), not in the main
 daemon; the main daemon keeps `show` / `do:` / `screenshot` on its own socket
 for in-window use and tests. The rules in this paragraph apply to both.
-**Hyper+S never activates kitchen-sink.** The palette and every popup it opens
+**Hyper+S never activates bansho.** The palette and every popup it opens
 (tool panels, paths, screenshot, note finders) are non-activating
 panels that take the keyboard without activating the app; only a pick of
-"Kitchen Sink" or a view activates (via the view's `present`). Never add
-`activate_app` to a popup path: an active kitchen-sink with no window up lets
+"Bansho" or a view activates (via the view's `present`). Never add
+`activate_app` to a popup path: an active bansho with no window up lets
 macOS raise the shared window (and a tiling window manager follows it). As a
 backstop the palette remembers the frontmost app (`PALETTE_RETURN`) and hands
 focus back on cancel / popup picks (`palette_hand_back`, `pick_keeps_app`).
 The Hyper+S palette is **one list** of the `[app] palette` commands
 (`hyper_palette`; shipped: Find Recent Files, Create File, Text to Table, Pretty
-Print, Pane Shot, Find Window). Ctrl+B W's `/` commands keep the full `in-palette` list.
+Print, Find Window). Ctrl+B W's `/` commands keep the full `in-palette` list.
 
 ### Quick agent (Hyper+S / Hyper+X)
 
-`kitchen-sink quick [show|screenshot]` (`ks-core/src/app/quick.rs`, `main.rs`
+`bansho quick [show|screenshot]` (`ks-core/src/app/quick.rs`, `main.rs`
 `run_quick`, `cli.rs` `Outcome::Quick` — all in the `ks-core` crate, which cannot
 see `host.rs`) is a mode of the SAME signed bundle (so the existing
 Screen Recording grant applies): an Accessory app with no status item, a minimal
@@ -414,11 +414,11 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   shared `views::screenshot::run_screenshot_message`), `screenshot-permission`,
   `pane-shot[\tWORDS]` (shared `run_pane_shot_message`, the main daemon's code too).
   Everything else (`do:`, `reload`, `window-shot`, …) is the main socket's.
-- **CLI**: `kitchen-sink toggle` / `quick-toggle`, `quick-show`, `quick-quit`,
+- **CLI**: `bansho toggle` / `quick-toggle`, `quick-show`, `quick-quit`,
   `quick-state`, `quick-screenshot [words]` (quick only; exit 1 = no agent),
   `screenshot [words]` (quick, then a running main daemon, then
-  `bin/kitchen_sink.sh screenshot`), `pane-shot [args]` (quick, then the main
-  daemon). `kitchen-sink quick` with an agent already
+  `bin/bansho.sh screenshot`), `pane-shot [args]` (quick, then the main
+  daemon). `bansho quick` with an agent already
   holding the lock just delivers its action and exits (`open -n` starts a
   second process).
 - **Hotkeys (no AeroSpace, no shell)**: the agent registers Hyper+S (palette),
@@ -429,26 +429,26 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   validated by `config_value_problem`; read at agent start). The log says
   `hotkey hyper+s registered` or why not (-9878 = another app holds the key).
   No agent = no hotkeys, hence KeepAlive below.
-- **Launch**: `bin/kitchen_sink.sh` (no mode) / `… screenshot` still work as
+- **Launch**: `bin/bansho.sh` (no mode) / `… screenshot` still work as
   CLI entries: `quick-toggle` / `quick-screenshot` (one socket write), else a
-  cold `open -n -g kitchen-sink.app --args quick show|screenshot`
+  cold `open -n -g bansho.app --args quick show|screenshot`
   (LaunchServices, for TCC). The script's main-app cold starts (`kill_main`)
   spare the agent; `make` / `bin/lib.sh` stops (`pkill -f
   …/Contents/MacOS`) kill it too and launchd brings it back.
 - **Login / KeepAlive**: `bin/quick-agent.sh install|uninstall|status` writes the LaunchAgent
-  `~/Library/LaunchAgents/dev.danielbaker.kitchen-sink.quick.plist` from
+  `~/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist` from
   `config/launchd/…plist`: `open -W -g -n <app> --args quick resident`,
   `KeepAlive` (INSTALL.sh installs it, UNINSTALL.sh removes it). `-W` makes
   launchd see the agent's lifetime; `resident` waits on the lock
   (`DaemonLock::acquire_blocking`) when another agent holds it, then takes
   over, so there is never a 10 s respawn loop.
-- **Restart / stop**: `kitchen-sink quick-quit` (launchd, or a waiting
+- **Restart / stop**: `bansho quick-quit` (launchd, or a waiting
   `resident`, starts a fresh one), `bin/quick-agent.sh uninstall` to stop for good. Logs go to the usual
   `logs/YYYY_MM_DD/daemon.log` (`quick: …`, `hotkey: toggle recv->shown Nms`).
 - **Picks**: agent-owned commands open locally (`quick::route_command`);
   everything else (views, "Bansho"/`window`,
   jira-config, health) is forwarded to `ws-notes.sock`
-  (`quick::forward_to_main`; `jira-config` → `jira-dashboard`), cold-starting the main app through `bin/kitchen_sink.sh <mode>` when
+  (`quick::forward_to_main`; `jira-config` → `jira-dashboard`), cold-starting the main app through `bin/bansho.sh <mode>` when
   nothing answers. Screenshot / paths "reveal in Files" open the agent's own
   Find Recent Files panel at that
   folder with the files selected (`hooks::set_reveal_hook` → `show_files_at`),
@@ -461,7 +461,7 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   merge path; ImageIO decode applies EXIF orientation). Each process opens
   its own editor. Titles: `[screenshot] editor-menu-title`,
   `editor-merge-menu-title`.
-- **Shared state**: `~/.cache/kitchen-sink/paths.json` has two writers (main
+- **Shared state**: `~/.cache/bansho/paths.json` has two writers (main
   `PathShelf` via Python `shelf.save`, agent via `path_shelf::pure_add`); both
   write tmp + rename, and the main shelf reloads when the file's mtime moved
   (`PathShelf::refresh_from_disk`). The agent runs its own Recent engine
@@ -480,7 +480,7 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   query/selection, tool panels, Find Recent Files cwd/selection/filter/pane,
   `screenshot` = the controller's `test_state` incl. `recents`),
   read on the main thread with a 1.5 s cap (`null` = main did not answer).
-- **Naming**: user-facing name is Bansho, technical name kitchen-sink (see
+- **Naming**: user-facing name is Bansho, technical name bansho (see
   `PRODUCT.md` "Name"); don't rename paths, bundle id or binaries.
 
 ### Keyboard / focus
@@ -516,7 +516,7 @@ Handle-based engines (`fileops.*`, `ignore.*`) keep
 state in the worker. The Python CLIs are spawned by `app/process_run.rs`.
 `engines/config_text.rs` uses the helper (`config.decode`,
 `config.section_entries`, `config.line`, `config.setting`, …) and caches
-decodes as `~/.cache/kitchen-sink/config-<hash>.json`.
+decodes as `~/.cache/bansho/config-<hash>.json`.
 
 **jsonmgr** (`pylib/jsonmgr.py`) is the one manager for shipped JSON homes:
 never bare `json.load` a shipped home — use `jsonmgr.load("<repo-relative path
@@ -533,11 +533,11 @@ line codec (or the pure scans in `host.rs`, which unquote values like the
 codec); writes through `config.line`/`config.setting` with a validation gate
 (invalid current file parked as `commands.toml.broken-<epoch>`; `.bak`
 refreshed; atomic write). Repo build → **this repo's** `commands.toml`;
-installed app → `~/.config/kitchen-sink/commands.toml` (`WS_COMMANDS_CONF` is
+installed app → `~/.config/bansho/commands.toml` (`WS_COMMANDS_CONF` is
 exported for Python readers).
 **One personal config folder** (`configDir` in `pylib/paths.json`, or
-`$WS_CONFIG_DIR`; default `~/.config/kitchen-sink-local`, a sibling of the repo,
-which *is* `~/.config/kitchen-sink`). It holds everything machine-local:
+`$WS_CONFIG_DIR`; default `~/.config/bansho-local`, a sibling of the repo,
+which *is* `~/.config/bansho`). It holds everything machine-local:
 `commands.toml` (override), `files-favorites.json` (Files pins),
 `jira/config.json` + `jira/team.json` (token, chmod 600), `confluence/config.json`.
 Python resolves it in `jira_paths.CONFIG_DIR`; Rust in `config::config_dir()`

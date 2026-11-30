@@ -1,4 +1,4 @@
-//! Menu-bar menu, ported from `kitchen_sink.swift`
+//! Menu-bar menu, ported from `bansho.swift`
 //! (`AppDelegate.installStatusMenus` / `installMainMenu`, `MenuTarget`,
 //! `menuNeedsUpdate`, `headerStyleMenuItem`, `showJiraDashboard`,
 //! `toggleJiraPoll`).

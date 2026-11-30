@@ -2912,7 +2912,7 @@ pub fn start_recent(section: &std::collections::HashMap<String, String>) {
         }
         let mut engine = Box::new(crate::engines::recent_files::RecentFiles::new(
             &home,
-            &format!("{home}/.cache/kitchen-sink/recent.json"),
+            &format!("{home}/.cache/bansho/recent.json"),
         ));
         let days = section.get("recent-days").and_then(|v| v.parse().ok()).unwrap_or(7);
         let limit = section.get("recent-limit").and_then(|v| v.parse().ok()).unwrap_or(200);
@@ -3877,10 +3877,10 @@ mod tests {
 /// Where the sidebar's pinned folders are kept: beside the personal
 /// commands.toml override (`<configDir>/files-favorites.json`), so pins
 /// live with the other machine-local settings, not in the repo or a cache.
-/// The old `~/.cache/kitchen-sink/files-favorites.json` is copied over once.
+/// The old `~/.cache/bansho/files-favorites.json` is copied over once.
 fn favorites_file_path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
-    let legacy = format!("{home}/.cache/kitchen-sink/files-favorites.json");
+    let legacy = format!("{home}/.cache/bansho/files-favorites.json");
     let Some(dir) = crate::app::config::commands_override_path()
         .and_then(|p| p.parent().map(Path::to_path_buf))
     else {

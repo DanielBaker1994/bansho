@@ -1,4 +1,4 @@
-"""ws-settings: every shortcut and setting of the kitchen-sink setup
+"""ws-settings: every shortcut and setting of the bansho setup
 in one place."""
 import sys
 

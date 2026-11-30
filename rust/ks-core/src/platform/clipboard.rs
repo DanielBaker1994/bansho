@@ -95,7 +95,7 @@ mod tests {
     #[test]
     #[ignore = "needs a live clipboard session"]
     fn clipboard_text_round_trip() {
-        let text = "kitchen-sink platform::clipboard round-trip";
+        let text = "bansho platform::clipboard round-trip";
         assert!(set_text(text));
         assert_eq!(get_text().as_deref(), Some(text));
     }
