@@ -8,11 +8,12 @@
 #   make test        unit tests (make test SUITE=screenshot for one suite)
 #   make perms       open Full Disk Access / Screen Recording and reveal the app
 #   make dmg         distributable .dmg in .build/dist/
+#   make release     push, build, and replace THE GitHub release (tag latest) — after every push
 #   make doctor      full-stack health check
 
 SUITE ?= all
 
-.PHONY: all build install uninstall clean test perms dmg doctor help
+.PHONY: all build install uninstall clean test perms dmg release doctor help
 
 all: build
 
@@ -42,8 +43,23 @@ perms:
 dmg:
 	@bash -c '. bin/lib.sh && ws_cmd_dmg'
 
+# Publish THE release: one per app, tag `latest`, every older release deleted.
+# Rule: run after every change pushed to main (AGENTS.md). Built + signed HERE with the
+# stable cert, so other Macs keep their privacy grants across updates
+# (~/.dotfiles apps/apps-update.sh installs it).
+release:
+	@git diff --quiet HEAD || { echo "release: commit your changes first"; exit 1; }
+	@git push -q origin HEAD
+	@bin/build-app.sh
+	@rm -f ".build/dist/bansho.zip" && ditto -c -k --norsrc --keepParent ".build/dist/bansho.app" ".build/dist/bansho.zip"
+	@for t in $$(gh release list --limit 100 --json tagName -q '.[].tagName'); do gh release delete "$$t" -y --cleanup-tag; done
+	@gh release create latest ".build/dist/bansho.zip" --target "$$(git rev-parse HEAD)" --latest \
+	  --title "bansho $$(git rev-parse --short HEAD)" \
+	  --notes "Built $$(date '+%Y-%m-%d %H:%M %Z') from $$(git rev-parse HEAD). Install/update: apps-update (~/.dotfiles)."
+	@echo "released bansho $$(git rev-parse --short HEAD)"
+
 doctor:
 	@jira/jira-doctor.sh
 
 help:
-	@sed -n '1,11p' Makefile | sed 's/^# \{0,1\}//'
+	@sed -n '1,12p' Makefile | sed 's/^# \{0,1\}//'
