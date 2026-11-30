@@ -65,6 +65,7 @@ run: build
 # Build a self-contained .app bundle, sign it with the stable identity,
 # install to /Applications/bansho.app, ensure TCC grants, and launch it.
 install: .deps .ensure-sign
+	@bin/clean-legacy.sh
 	@SIGN_ID="$(SIGN_ID)" bin/build-app.sh --dist
 	@pkill -f "$(APP_BUNDLE)/Contents/MacOS" 2>/dev/null || true
 	@rm -rf "$(INSTALLED)"
