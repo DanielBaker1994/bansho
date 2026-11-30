@@ -23,7 +23,7 @@ set -u
 OFFER=""; [ "${1:-}" = "--offer" ] && OFFER=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BASE="${WS_COMMANDS_CONF:-$ROOT/commands.toml}"
-DIR="$(python3 -c "import sys; sys.path.insert(0, '$ROOT/pylib'); import jira_paths; print(jira_paths.CONFIG_DIR)" 2>/dev/null)"
+DIR="$(python3 -B -c "import sys; sys.path.insert(0, '$ROOT/pylib'); import jira_paths; print(jira_paths.CONFIG_DIR)" 2>/dev/null)"
 [ -n "$DIR" ] || DIR="${WS_CONFIG_DIR:-$HOME/.config/bansho-local}"
 t() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 row() { # label path

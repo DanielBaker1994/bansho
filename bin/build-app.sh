@@ -53,6 +53,11 @@ sign_id() {
 }
 SIGN="$(sign_id)"
 
+# Version = APP_VERSION's major.minor + the commit count (1.0.<n>): every release is a
+# new version, so an installed app re-runs its home setup (bin/setup-home.sh: re-seeds
+# defaults it can, keeps user edits) on the first launch after `apps-update`.
+VERSION="${APP_VERSION%.*}.$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)"
+
 # ---- compile -----------------------------------------------------------------
 LOG="$(mktemp "${TMPDIR:-/tmp}/bansho-cargo.XXXXXX")"
 echo "cargo build --release …"
@@ -75,8 +80,8 @@ pl_set() {
     /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$APP/Contents/Info.plist" >/dev/null 2>&1 \
         || /usr/libexec/PlistBuddy -c "Set :$1 $2" "$APP/Contents/Info.plist" >/dev/null
 }
-pl_set CFBundleShortVersionString "$APP_VERSION"
-pl_set CFBundleVersion "$APP_VERSION"
+pl_set CFBundleShortVersionString "$VERSION"
+pl_set CFBundleVersion "$VERSION"
 pl_set LSMinimumSystemVersion "$MACOS_MIN"
 pl_set CFBundleIconFile AppIcon
 
@@ -103,6 +108,7 @@ for d in $RESOURCE_LINK_DIRS $RESOURCE_SEED_DIRS; do
 done
 for f in $RESOURCE_BIN; do cp -p "$ROOT/bin/$f" "$RES/bin/$f"; done
 for f in $RESOURCE_FILES; do cp -p "$ROOT/$f" "$RES/$f"; done
+sed -i '' "s/^APP_VERSION=.*/APP_VERSION=\"$VERSION\"/" "$RES/install.conf"   # setup-home's marker
 for h in $HELPER_BINS; do cp -p "$CARGO_TARGET_DIR/release/$h" "$RES/helpers-bin/$h"; done
 awk '
     /^\[/ { sec = $0 }
@@ -117,7 +123,7 @@ awk '
     sec == "[screenshot]" && /^save-path[ \t]*=/ { print "save-path = \"~/Desktop\""; next }
     sec == "[screenshot]" && /^start-mode[ \t]*=/ { print "start-mode = \"screenshot\""; next }
     { print }' "$ROOT/commands.toml" > "$RES/commands.default.toml"
-printf '%s\n' "$APP_VERSION" > "$RES/VERSION"
+printf '%s\n' "$VERSION" > "$RES/VERSION"
 
 # ---- sign ----------------------------------------------------------------------
 # Garbage that makes codesign refuse or leaves a stale signature: caches, Finder
@@ -132,6 +138,6 @@ quiet() { "$@" 2> >(grep -v 'replacing existing signature' >&2); }   # cargo's l
 for h in "$RES/helpers-bin/"*; do quiet codesign "${OPTS[@]}" "$h"; done
 quiet codesign "${OPTS[@]}" --identifier "$BUNDLE_ID" --entitlements "$ROOT/entitlements.plist" "$APP"
 codesign --verify --deep --strict "$APP"
-echo "built $APP  [signed: $SIGN]"
+echo "built $APP $VERSION  [signed: $SIGN]"
 [ "$SIGN" = - ] && echo "  ! ad-hoc signature: macOS will re-ask for every permission after each build" >&2
 exit 0
