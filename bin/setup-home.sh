@@ -146,7 +146,7 @@ cmd_repo() {
     if [ "$own" = app ] && [ "$(cd "$WS_HOME" 2>/dev/null && pwd -P)" != "$ROOT" ]; then
         die "$WS_HOME belongs to the installed app — run its UNINSTALL.sh (or remove the folder) first"
     fi
-    printf 'mode=repo\nroot=%s\n' "$ROOT" > "$ROOT/.install"
+    printf 'mode=repo\n' > "$ROOT/.install"
     report_overrides
     say "result=ok"
 }
