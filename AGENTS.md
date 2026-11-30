@@ -13,7 +13,7 @@ twigly and murmur-youtube.
 
 Current, authoritative agent context for this repo. Docs drift; **the code is
 truth**. Grep a symbol, then read ~60 lines around it. `rust/ws-rs/src/app/host.rs`
-is ~4.5k lines — never read it whole. `CLAUDE.md` is a symlink to this file; the old
+is ~4.5k lines — never read it whole. `CLAUDE.md` just imports this file (`@AGENTS.md`); the old
 deep-detail doc is in git history (`git log -- AGENT_CONTEXT.md`).
 
 ## What this is (overview)
