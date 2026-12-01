@@ -10777,10 +10777,9 @@ impl ScreenshotController {
         };
         let w = with.clone();
         *panel.ivars().on_escape.borrow_mut() = Some(Rc::new(move || {
-            w(Box::new(|c| {
-                c.close_recent();
-                c.redraw_overlays();
-            }))
+            // Esc closes out the whole capture, not just the grid (which would
+            // land back on the Screenshot stop).
+            w(Box::new(|c| c.abort_session()))
         }));
         // Click / Return: edit it (Esc in the editor comes back here).
         let w = with.clone();
