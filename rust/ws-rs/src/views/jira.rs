@@ -1416,10 +1416,23 @@ pub fn helper_criteria(params: &Value) -> Result<Value, String> {
     helper_call("jira.criteria", params.clone(), 30)
 }
 
+/// `jira/jira_poll.py` in the app's asset dir (installed app: Contents/Resources; checkout: the repo),
+/// else the build checkout (dev runs). Never only the build path: it is the build machine's.
 pub fn jira_script() -> String {
-    // repo checkout: rust/ws-rs/src/views/jira.rs -> ../../../jira/jira_poll.py
-    let dir = env!("CARGO_MANIFEST_DIR");
-    format!("{dir}/../../jira/jira_poll.py")
+    asset_script("jira/jira_poll.py")
+}
+
+/// `<asset_dir>/<rel>` when it exists, else `<build checkout>/<rel>`.
+pub fn asset_script(rel: &str) -> String {
+    asset_script_in(crate::app::paths::Paths::from_env().asset_dir(), rel)
+}
+
+fn asset_script_in(asset_dir: &str, rel: &str) -> String {
+    let asset = format!("{asset_dir}/{rel}");
+    if std::path::Path::new(&asset).exists() {
+        return asset;
+    }
+    format!("{}/../../{rel}", env!("CARGO_MANIFEST_DIR"))
 }
 
 fn python3_candidates() -> Vec<String> {
@@ -2082,4 +2095,19 @@ mod tests {
         assert_eq!(e, "jira_poll.py exited 3");
     }
 
+}
+
+#[cfg(test)]
+mod asset_script_tests {
+    #[test]
+    fn installed_copy_wins_over_build_checkout() {
+        let t = std::env::temp_dir().join(format!("ws-asset-{}", std::process::id()));
+        std::fs::create_dir_all(t.join("jira")).unwrap();
+        std::fs::write(t.join("jira/jira_poll.py"), "").unwrap();
+        let a = t.to_str().unwrap();
+        assert_eq!(super::asset_script_in(a, "jira/jira_poll.py"), format!("{a}/jira/jira_poll.py"));
+        // not in the asset dir: the build checkout (dev runs)
+        assert!(super::asset_script_in(a, "confluence/confluence_api.py").ends_with("/../../confluence/confluence_api.py"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
 }

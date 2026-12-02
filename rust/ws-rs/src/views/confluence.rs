@@ -1327,8 +1327,7 @@ pub mod macos {
 /// The raw `confluence_api.py` runner (via `run_process`, mirroring
 /// `ConfluenceAPI.run`).
 pub fn run_api(args: &[&str], stdin: Option<&[u8]>) -> Result<Value, String> {
-    let dir = env!("CARGO_MANIFEST_DIR");
-    let script = format!("{dir}/../../confluence/confluence_api.py");
+    let script = crate::views::jira::asset_script("confluence/confluence_api.py");
     let python = find_python3().ok_or("confluence: python 3.11+ not found")?;
     let mut argv = vec![script];
     argv.extend(args.iter().map(|s| s.to_string()));
