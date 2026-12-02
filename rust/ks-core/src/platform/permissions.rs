@@ -30,7 +30,7 @@ impl Permission {
         match self {
             Permission::FullDiskAccess => "Full Disk Access",
             Permission::ScreenRecording => "Screen Recording",
-            Permission::Accessibility => "Accessibility",
+            Permission::Accessibility => "Device Control and Data Access",
         }
     }
 
@@ -38,10 +38,10 @@ impl Permission {
     pub fn purpose(self) -> &'static str {
         match self {
             Permission::FullDiskAccess => {
-                "every folder (Desktop, Documents, Downloads, other drives) with no per-folder prompts"
+                "opening any folder (Desktop, Documents, Downloads, other drives) without per-folder prompts"
             }
             Permission::ScreenRecording => "Hyper+X screenshots",
-            Permission::Accessibility => "dock badge counts",
+            Permission::Accessibility => "reading the number badges on Dock icons",
         }
     }
 
@@ -70,7 +70,7 @@ impl Permission {
                 "System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.\n    Turn bansho ON (the button also asks macOS to list it)."
             }
             Permission::Accessibility => {
-                "System Settings ▸ Privacy & Security ▸ Accessibility — newer macOS calls this row\n    \"Device Control and Data Access\". Turn bansho ON (the button also asks macOS to list it)."
+                "System Settings ▸ Privacy & Security ▸ Device Control and Data Access\n    (older macOS calls this row \"Accessibility\"). Turn bansho ON (the button also asks macOS to list it)."
             }
         }
     }
@@ -207,7 +207,7 @@ pub fn report() -> String {
             Status::Missing => ("✗ OFF", "\u{1b}[31m"),
         };
         out.push_str(&format!(
-            "{color}{mark}\u{1b}[0m  \u{1b}[1m{}\u{1b}[0m — {}\n",
+            "{color}{mark}\u{1b}[0m  \u{1b}[1m{}\u{1b}[0m — used for {}\n",
             p.title(),
             p.purpose()
         ));

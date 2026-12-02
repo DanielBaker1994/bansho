@@ -1663,7 +1663,7 @@ impl ToolPanel {
                     vec![
                         ("Full Disk Access".into(), 10),
                         ("Screen Recording".into(), 11),
-                        ("Accessibility".into(), 12),
+                        ("Device Control".into(), 12),
                         ("Reveal app".into(), 13),
                     ],
                 ),
