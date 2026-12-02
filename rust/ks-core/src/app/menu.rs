@@ -30,6 +30,8 @@ pub enum MenuAction {
     OpenConfig,
     /// Open (creating if missing) the personal override file.
     OpenOverrides,
+    /// Status item "Permissions…": the privacy-grants panel (menu bar only, not in any palette).
+    Permissions,
 }
 
 impl MenuAction {
@@ -45,6 +47,7 @@ impl MenuAction {
             MenuAction::Open => 6,
             MenuAction::OpenConfig => 7,
             MenuAction::OpenOverrides => 8,
+            MenuAction::Permissions => 9,
             MenuAction::SetHeaderStyle(style) => {
                 let idx = HeaderStyle::ALL.iter().position(|s| *s == style).unwrap_or(0);
                 Self::HEADER_STYLE_BASE + idx as i64
@@ -63,6 +66,7 @@ impl MenuAction {
             6 => MenuAction::Open,
             7 => MenuAction::OpenConfig,
             8 => MenuAction::OpenOverrides,
+            9 => MenuAction::Permissions,
             i if i >= Self::HEADER_STYLE_BASE => {
                 let idx = (i - Self::HEADER_STYLE_BASE) as usize;
                 MenuAction::SetHeaderStyle(*HeaderStyle::ALL.get(idx)?)
@@ -293,6 +297,7 @@ pub fn build_menu_spec(settings: &MenuSettings) -> MenuSpec {
         items.push(MenuNode::Separator);
     }
     items.push(MenuNode::Submenu(header_style_submenu(settings.header_style)));
+    items.push(MenuNode::Item(MenuItemSpec::action(MenuAction::Permissions, "Permissions\u{2026}")));
     items.push(MenuNode::Separator);
 
     items.push(MenuNode::Item(
@@ -648,6 +653,7 @@ mod tests {
             MenuAction::Open,
             MenuAction::OpenConfig,
             MenuAction::OpenOverrides,
+            MenuAction::Permissions,
         ];
         let mut seen = std::collections::HashSet::new();
         for action in actions {
@@ -675,7 +681,7 @@ mod tests {
         let spec = build_menu_spec(&MenuSettings::default());
         assert_eq!(
             spec.top_titles(),
-            vec!["Open Bansho", "—", "Header Bar Style", "—", "Close Window", "—", "Quit"]
+            vec!["Open Bansho", "—", "Header Bar Style", "Permissions…", "—", "Close Window", "—", "Quit"]
         );
         // The header-style submenu is a direct top-level node now that the
         // single-child "Global Window Options" wrapper is gone.

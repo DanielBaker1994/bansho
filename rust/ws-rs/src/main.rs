@@ -224,6 +224,9 @@ fn status_menu_action(controller: &Arc<SwitcherController>, action: app::menu::M
                 platform::open_path(&p);
             }
         }
+        MenuAction::Permissions => {
+            let _ = controller.do_action("tool:permissions");
+        }
         MenuAction::ResetWindowSize => {
             let _ = controller.do_action("reset-size");
         }
