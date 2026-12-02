@@ -70,7 +70,7 @@ impl Permission {
                 "System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording.\n    Turn bansho ON (the button also asks macOS to list it)."
             }
             Permission::Accessibility => {
-                "System Settings ▸ Privacy & Security ▸ Accessibility.\n    Turn bansho ON (the button also asks macOS to list it)."
+                "System Settings ▸ Privacy & Security ▸ Accessibility — newer macOS calls this row\n    \"Device Control and Data Access\". Turn bansho ON (the button also asks macOS to list it)."
             }
         }
     }
