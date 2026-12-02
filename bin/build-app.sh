@@ -138,7 +138,7 @@ quiet() { "$@" 2> >(grep -v 'replacing existing signature' >&2); }   # cargo's l
 for h in "$RES/helpers-bin/"*; do quiet codesign "${OPTS[@]}" "$h"; done
 quiet codesign "${OPTS[@]}" --identifier "$BUNDLE_ID" --entitlements "$ROOT/entitlements.plist" "$APP"
 codesign --verify --deep --strict "$APP"
-if [ "$SIGN" = - ]; then SIGNED=ad-hoc; else SIGNED="stable cert ${SIGN:0:8}"; fi
+if [ "$SIGN" = - ]; then SIGNED=ad-hoc; else SIGNED="stable local cert"; fi
 echo "built $APP $VERSION  [signed: $SIGNED]"
 [ "$SIGN" = - ] && echo "  ! ad-hoc signature: macOS will re-ask for every permission after each build" >&2
 exit 0
