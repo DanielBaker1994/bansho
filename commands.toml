@@ -29,7 +29,7 @@ switcher-name = "bansho"
 
 palette-first = "paths, filefast, text-table, prettyprint"
 # The Hyper+S palette: these commands, in this order. Empty = every in-palette command.
-palette = "paths, filefast, text-table, prettyprint, find-window"
+palette = "paths, filefast, text-table, prettyprint, find-window, permissions"
 # System-wide hotkeys the quick agent registers itself (no window manager or
 # shell in the path). hyper = cmd+ctrl+opt+shift; e.g. "hyper+s", "cmd+shift+f5".
 # Empty = that hotkey off. Read at agent start (`bansho quick-quit` applies a change).
@@ -584,6 +584,18 @@ icon = "notes"
 
 save-dir = "/tmp/"
 syntax-highlight = true
+
+[permissions]
+enabled = true
+label = "Permissions"
+type = "output"
+panel = true
+title = ""
+icon = "lock"
+aliases = "perms, privacy, full disk access, screen recording, accessibility"
+width = 760
+height = 460
+font = "SF Mono"
 
 [health-checks]
 enabled = true

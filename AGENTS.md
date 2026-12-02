@@ -396,6 +396,7 @@ panels that take the keyboard without activating the app; only a pick of
 macOS raise the shared window (and a tiling window manager follows it). As a
 backstop the palette remembers the frontmost app (`PALETTE_RETURN`) and hands
 focus back on cancel / popup picks (`palette_hand_back`, `pick_keeps_app`).
+**Permissions panel** (`ToolKind::Permissions`, `platform/permissions.rs`, `[permissions]` in commands.toml, palette id `permissions`): live ON/OFF for Full Disk Access / Screen Recording / Accessibility, a where-to-find-it hint, one button per System Settings pane + Reveal app. A tool panel, so the quick agent and the main app share it.
 The Hyper+S palette is **one list** of the `[app] palette` commands
 (`hyper_palette`; shipped: Find Recent Files, Create File, Text to Table, Pretty
 Print, Find Window). Ctrl+B W's `/` commands keep the full `in-palette` list.

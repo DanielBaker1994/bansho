@@ -17,6 +17,8 @@ pub use capture::*;
 pub mod settings;
 pub use settings::*;
 
+pub mod permissions;
+
 pub mod dispatch;
 pub use dispatch::*;
 

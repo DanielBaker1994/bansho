@@ -41,6 +41,9 @@ pub enum ToolKind {
     Filefast,
     HealthChecks,
     TextTable,
+    /// Privacy grants (Full Disk Access, Screen Recording, Accessibility):
+    /// live status, a hint per grant and one button that opens each pane.
+    Permissions,
 }
 
 impl ToolKind {
@@ -51,6 +54,7 @@ impl ToolKind {
             ToolKind::Filefast => "filefast",
             ToolKind::HealthChecks => "health-checks",
             ToolKind::TextTable => "text-table",
+            ToolKind::Permissions => "permissions",
         }
     }
 
@@ -60,6 +64,7 @@ impl ToolKind {
             "filefast" => Some(ToolKind::Filefast),
             "health-checks" | "health" => Some(ToolKind::HealthChecks),
             "text-table" => Some(ToolKind::TextTable),
+            "permissions" | "perms" => Some(ToolKind::Permissions),
             _ => None,
         }
     }
@@ -114,6 +119,15 @@ impl ToolSpec {
                 close_on_copy: false,
                 syntax_highlight: false,
             },
+            ToolKind::Permissions => ToolSpec {
+                script: String::new(),
+                save_dir: String::new(),
+                width: 760.0,
+                height: 460.0,
+                font: "SF Mono".to_string(),
+                close_on_copy: false,
+                syntax_highlight: false,
+            },
             ToolKind::TextTable => ToolSpec {
                 script: String::new(),
                 save_dir: "/tmp/text-table".to_string(),
@@ -125,6 +139,18 @@ impl ToolSpec {
             },
         }
     }
+}
+
+/// Show `bansho.app` in Finder (so it can be dragged into a privacy list).
+#[cfg(target_os = "macos")]
+fn reveal_app_bundle() {
+    let exe = std::env::current_exe().ok();
+    let bundle = exe
+        .as_deref()
+        .and_then(|p| p.ancestors().find(|a| a.extension().is_some_and(|e| e == "app")))
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| std::path::PathBuf::from("/Applications/bansho.app"));
+    let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(bundle).spawn();
 }
 
 /// A TOML basic string's value: one pair of surrounding quotes dropped and
@@ -740,6 +766,8 @@ pub struct ToolPanel {
     colors: Option<crate::ui::theme::PopupColors>,
     /// The health text last rendered (ANSI → attributed).
     health_shown: String,
+    /// Permissions: when the grants were last re-read (`None` = now).
+    perm_checked: Option<std::time::Instant>,
 }
 
 impl ToolPanel {
@@ -814,6 +842,7 @@ impl ToolPanel {
             #[cfg(target_os = "macos")]
             colors: None,
             health_shown: String::new(),
+            perm_checked: None,
         }
     }
 
@@ -1367,7 +1396,7 @@ impl ToolPanel {
                 }
                 String::new()
             }
-            ToolKind::HealthChecks => self.health_out.lock().unwrap().clone(),
+            ToolKind::HealthChecks | ToolKind::Permissions => self.health_out.lock().unwrap().clone(),
             ToolKind::TextTable => self.table_input(),
         }
     }
@@ -1420,6 +1449,20 @@ impl ToolPanel {
                 if let Some(ch) = &self.chrome {
                     let r = ch.icon_button_rect();
                     crate::app::menu::pop_status_menu(ch, r.x, r.max_y() + 4.0);
+                }
+            }
+            10..=13 if self.kind == ToolKind::Permissions => {
+                use crate::platform::permissions::Permission;
+                match id {
+                    10 => drop(Permission::FullDiskAccess.open()),
+                    11 => drop(Permission::ScreenRecording.open()),
+                    12 => drop(Permission::Accessibility.open()),
+                    _ => reveal_app_bundle(),
+                }
+                // Re-read the grants on the next tick (the pane may already be toggled).
+                self.perm_checked = None;
+                if let Some(ch) = &self.chrome {
+                    ch.flash(id);
                 }
             }
             10 | 11 | 12 => {
@@ -1489,6 +1532,7 @@ impl ToolPanel {
                 None,
                 !self.health_done.load(std::sync::atomic::Ordering::Relaxed),
             ),
+            ToolKind::Permissions => (None, false),
             ToolKind::TextTable => (
                 self.tt_status.clone(),
                 self.tt_pending.load(std::sync::atomic::Ordering::Relaxed),
@@ -1599,6 +1643,12 @@ impl ToolPanel {
                     crate::ui::theme::Rgba::new(1.0, 0.23, 0.19, 0.9),
                     22.0,
                 )),
+                ToolKind::Permissions => Some(crate::ui::style::glyph_icon(
+                    "lock.shield.fill",
+                    "🔒",
+                    crate::ui::theme::Rgba::new(0.30, 0.75, 0.45, 0.95),
+                    22.0,
+                )),
                 _ => crate::ui::style::image_file(&format!("{assets}/app_icon.png")),
             };
             let (meta, buttons): (&str, Vec<(String, i32)>) = match self.kind {
@@ -1608,6 +1658,15 @@ impl ToolPanel {
                 ),
                 ToolKind::HealthChecks => ("", vec![("copy output".into(), 10), ("copy config path".into(), 11)]),
                 ToolKind::Filefast => ("", Vec::new()),
+                ToolKind::Permissions => (
+                    "one click per grant · the list refreshes when you come back",
+                    vec![
+                        ("Full Disk Access".into(), 10),
+                        ("Screen Recording".into(), 11),
+                        ("Accessibility".into(), 12),
+                        ("Reveal app".into(), 13),
+                    ],
+                ),
                 ToolKind::TextTable => (
                     "rows from OCR or paste · ⌘↩ Outlook · ⌘S Markdown file · ⌘⇧C Markdown text",
                     self.table_buttons(),
@@ -2172,6 +2231,9 @@ impl ToolPanel {
         if self.kind == ToolKind::HealthChecks {
             self.run_health();
         }
+        if self.kind == ToolKind::Permissions {
+            self.perm_checked = None;
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -2181,6 +2243,24 @@ impl ToolPanel {
             self.header_click(click);
         }
         match self.kind {
+            ToolKind::Permissions => {
+                let due = self.perm_checked.map_or(true, |t| t.elapsed() >= std::time::Duration::from_millis(1000));
+                if due {
+                    self.perm_checked = Some(std::time::Instant::now());
+                    let text = crate::platform::permissions::report();
+                    if text != self.health_shown {
+                        self.health_shown = text.clone();
+                        *self.health_out.lock().unwrap() = text.clone();
+                        if let (Some(editor), Some(c)) = (&self.editor, self.colors) {
+                            let font = editor.font().unwrap_or_else(|| objc2_app_kit::NSFont::systemFontOfSize(13.0));
+                            let attr = crate::ui::ansi_text::attributed(&text, &font, &c);
+                            if let Some(ts) = unsafe { editor.textStorage() } {
+                                ts.setAttributedString(&attr);
+                            }
+                        }
+                    }
+                }
+            }
             ToolKind::HealthChecks => {
                 // Streaming: render the buffer's ANSI colors as attributes.
                 let text = self.health_out.lock().unwrap().clone();
@@ -2339,7 +2419,7 @@ mod tests {
 
     #[test]
     fn kind_names_round_trip() {
-        for kind in [ToolKind::PrettyPrint, ToolKind::Filefast, ToolKind::HealthChecks, ToolKind::TextTable] {
+        for kind in [ToolKind::PrettyPrint, ToolKind::Filefast, ToolKind::HealthChecks, ToolKind::TextTable, ToolKind::Permissions] {
             assert_eq!(ToolKind::from_name(kind.name()), Some(kind));
         }
         assert!(ToolKind::is_panel("prettyprint"));

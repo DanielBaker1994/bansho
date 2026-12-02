@@ -1163,7 +1163,7 @@ impl SwitcherController {
             "find-window" => self.find_window(),
 "window" | "show" | "files" | "jira" | "confluence" | "ai"
             | "prettyprint" | "filefast" | "health" | "health-checks"
-            | "text-table" => {
+            | "text-table" | "permissions" => {
                 self.toggle_command(name)
             }
             _ => {
@@ -1601,7 +1601,7 @@ impl SwitcherController {
                     let _ = self.do_host_action("paths:show");
                 }
             }
-            "health" | "health-checks" | "prettyprint" | "filefast" | "text-table" => {
+            "health" | "health-checks" | "prettyprint" | "filefast" | "text-table" | "permissions" => {
                 self.toggle_tool(name);
             }
             // Palette ▸ Pane Shot (the quick agent runs the same code).

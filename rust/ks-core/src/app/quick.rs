@@ -114,6 +114,7 @@ pub fn route_command(id: &str) -> PickRoute {
         "prettyprint" => PickRoute::Tool("prettyprint"),
         "filefast" => PickRoute::Tool("filefast"),
         "text-table" => PickRoute::Tool("text-table"),
+        "permissions" => PickRoute::Tool("permissions"),
         "find-window" => PickRoute::FindWindow,
         "screenshot" => PickRoute::Screenshot,
         "pane-shot" => PickRoute::PaneShot,
