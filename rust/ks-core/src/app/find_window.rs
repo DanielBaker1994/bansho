@@ -13,11 +13,7 @@ pub type ToastFn = Arc<dyn Fn(String, &'static str) + Send + Sync>;
 pub fn run_find_window(text: &str, toast: ToastFn) {
     let vars = crate::views::tools::section_vars(text, "find-window");
     let delay: f64 = vars.get("delay").and_then(|v| v.parse().ok()).unwrap_or(2.0);
-    let script = vars.get("script").cloned().unwrap_or_default();
-    let script = match script.strip_prefix("~/") {
-        Some(rest) => format!("{}/{rest}", std::env::var("HOME").unwrap_or_default()),
-        None => script,
-    };
+    let script = crate::app::paths::resolve_app_command(&vars.get("script").cloned().unwrap_or_default());
     toast(format!("Point at (or focus) the window — reading in {delay}s"), "scope");
     crate::app::logging::ws_log(&format!("find-window: sampling in {delay}s via {script}"));
     let secs: u64 = vars.get("dialog-seconds").and_then(|v| v.parse().ok()).unwrap_or(30);

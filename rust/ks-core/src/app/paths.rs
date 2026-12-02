@@ -15,6 +15,33 @@ pub const QUICK_SOCKET_NAME: &str = "ks-quick.sock";
 pub const SWITCHER_WINDOW_NAME: &str = "bansho";
 
 /// `popupTmpDir()` — `$TMPDIR`, else `/tmp/`, always with a trailing slash.
+/// A configured file/dir path: `~` expanded; a missing `~/.config/bansho/<rest>`
+/// (no repo checkout and no setup-home links) falls back to `<asset_dir>/<rest>`,
+/// the copy inside the installed app.   e.g. rules-dir, a script path.
+pub fn resolve_app_path(p: &str) -> String {
+    resolve_app_path_in(p, &std::env::var("HOME").unwrap_or_default(), Paths::from_env().asset_dir())
+}
+
+/// `resolve_app_path` on a command line's first word (the script), arguments kept.
+///   "~/.config/bansho/bin/winwatch.sh --pids2"
+pub fn resolve_app_command(cmd: &str) -> String {
+    let cmd = cmd.trim_start();
+    let (first, rest) = cmd.split_once(char::is_whitespace).unwrap_or((cmd, ""));
+    let first = resolve_app_path(first);
+    if rest.is_empty() { first } else { format!("{first} {rest}") }
+}
+
+fn resolve_app_path_in(p: &str, home: &str, asset_dir: &str) -> String {
+    let expanded = crate::app::pathfmt::expand_tilde(p);
+    if Path::new(&expanded).exists() {
+        return expanded;
+    }
+    match expanded.strip_prefix(&format!("{home}/.config/bansho/")) {
+        Some(rest) if Path::new(asset_dir).join(rest).exists() => format!("{asset_dir}/{rest}"),
+        _ => expanded,
+    }
+}
+
 pub fn popup_tmp_dir(tmpdir: Option<&str>) -> String {
     let t = tmpdir.unwrap_or("");
     let d = if t.is_empty() { "/tmp/" } else { t };
@@ -431,5 +458,30 @@ mod tests {
             JiraPathsState::Failed(_) => {}
             JiraPathsState::Resolved(_) => panic!("missing paths must not resolve"),
         }
+    }
+}
+
+#[cfg(test)]
+mod resolve_tests {
+    use super::resolve_app_path_in;
+
+    #[test]
+    fn repo_path_kept_when_present_else_app_copy() {
+        let t = std::env::temp_dir().join(format!("ks-resolve-{}", std::process::id()));
+        let home = t.join("home");
+        let assets = t.join("bansho.app/Contents/Resources");
+        std::fs::create_dir_all(assets.join("bin")).unwrap();
+        std::fs::write(assets.join("bin/winwatch.sh"), "").unwrap();
+        let (h, a) = (home.to_str().unwrap(), assets.to_str().unwrap());
+        // no ~/.config/bansho: the app's copy
+        assert_eq!(resolve_app_path_in(&format!("{h}/.config/bansho/bin/winwatch.sh"), h, a), format!("{a}/bin/winwatch.sh"));
+        // repo/setup-home copy present: kept
+        std::fs::create_dir_all(home.join(".config/bansho/bin")).unwrap();
+        std::fs::write(home.join(".config/bansho/bin/winwatch.sh"), "").unwrap();
+        assert_eq!(resolve_app_path_in(&format!("{h}/.config/bansho/bin/winwatch.sh"), h, a), format!("{h}/.config/bansho/bin/winwatch.sh"));
+        // missing everywhere / other paths: unchanged
+        assert_eq!(resolve_app_path_in(&format!("{h}/.config/bansho/nope.sh"), h, a), format!("{h}/.config/bansho/nope.sh"));
+        assert_eq!(resolve_app_path_in("/usr/bin/true", h, a), "/usr/bin/true");
+        let _ = std::fs::remove_dir_all(&t);
     }
 }

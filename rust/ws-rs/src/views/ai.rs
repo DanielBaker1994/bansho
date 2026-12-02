@@ -83,7 +83,7 @@ impl AIConfig {
     /// `aiPath("rules-dir", userDir + "/rules")`.
     pub fn rules_dir(&self) -> String {
         let fallback = format!("{}/rules", user_dir());
-        expand_tilde(&self.string("rules-dir", &fallback))
+        ks_core::app::paths::resolve_app_path(&self.string("rules-dir", &fallback))
     }
 
     /// Parse the `[ai]` section out of a full `commands.toml` text (pure — the

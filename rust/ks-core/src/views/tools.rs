@@ -1315,7 +1315,7 @@ impl ToolPanel {
         self.health_done
             .store(false, std::sync::atomic::Ordering::Relaxed);
         self.health_started = true;
-        let script = crate::app::config::expand_tilde(&self.spec.script);
+        let script = crate::app::paths::resolve_app_command(&self.spec.script);
         let out = self.health_out.clone();
         let done = self.health_done.clone();
         std::thread::spawn(move || {
