@@ -35,6 +35,24 @@ def commands_conf() -> str:
     return os.path.join(home(), "commands.toml")
 
 
+def override_conf() -> str:
+    """The personal override (~/.config/bansho-local/commands.toml); "" = off."""
+    env = os.environ.get("WS_COMMANDS_OVERRIDE")
+    if env is not None:
+        return expand(env)
+    import jira_paths
+    return os.path.join(jira_paths.CONFIG_DIR, "commands.toml")
+
+
+def app_owned(path: str) -> bool:
+    """An installed app's commands.toml, rebuilt on install (pylib/app_config.py)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.readline().startswith("# GENERATED")
+    except OSError:
+        return False
+
+
 def section(name: str) -> dict:
     """[name] of commands.toml (codec), cached per file mtime."""
     path = commands_conf()

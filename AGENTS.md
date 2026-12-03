@@ -546,6 +546,15 @@ codec); writes through `config.line`/`config.setting` with a validation gate
 refreshed; atomic write). Repo build → **this repo's** `commands.toml`;
 installed app → `~/.config/bansho/commands.toml` (`WS_COMMANDS_CONF` is
 exported for Python readers).
+**Installed app: commands.toml is app-owned (owner, 2026-12-03).** App settings are married to the
+app; only machine-specific keys (tokens, paths, pins, the Jira/Confluence switch) live in the
+override. `setup-home.sh app` rebuilds `~/.config/bansho/commands.toml` on every new version
+with `pylib/app_config.py`: the bundle's `commands.default.toml` + the override on top, first line
+`# GENERATED`. Hand edits there are dropped on the next install. An old hand-kept copy is
+migrated once (personal keys that differ → override, file kept as `commands.toml.pre-app-owned`).
+A change made in the app (`save_config_values_with`, `ws-settings set`) to a GENERATED file is
+also written to the override, so it survives the next install. `bin/build-app.sh` rewrites
+only machine-specific defaults (save-path, Jira off, vim-bin); app settings ship as in the repo.
 **One personal config folder** (`configDir` in `pylib/paths.json`, or
 `$WS_CONFIG_DIR`; default `~/.config/bansho-local`, a sibling of the repo,
 which *is* `~/.config/bansho`). It holds everything machine-local:

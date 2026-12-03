@@ -151,6 +151,14 @@ def do_set(sec: str, key: str, value: str, force: bool = False, no_apply: bool =
             os.unlink(tmp)
     try:
         res = writer.set_setting(path, sec, key, value, check_file=check)
+        # app-owned commands.toml: keep the change in the override too, or the next install drops it
+        over = paths.override_conf() if paths.app_owned(path) else ""
+        if over:
+            if not os.path.exists(over):
+                os.makedirs(os.path.dirname(over), exist_ok=True)
+                with open(over, "w", encoding="utf-8") as fh:
+                    fh.write("# Personal overrides for bansho (machine-local): tokens, paths, pins.\n")
+            writer.set_setting(over, sec, key, value)
     except (writer.WriteError, OSError) as e:
         return 1, [f"not written: {e}"]
     out = []

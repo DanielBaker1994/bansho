@@ -115,7 +115,11 @@ cmd_app() {
     mkdir -p "$WS_HOME" || die "cannot create $WS_HOME"
     OLD_SEEDS="$(grep '^seed ' "$MARK" 2>/dev/null || true)"
 
-    seed "$res/commands.default.toml" commands.toml
+    # commands.toml is app-owned: rebuilt from the app's own settings + the personal override
+    local over; over="${WS_COMMANDS_OVERRIDE-$(python3 -B -c "import sys; sys.path.insert(0, '$res/pylib'); import jira_paths; print(jira_paths.CONFIG_DIR)" 2>/dev/null)/commands.toml}"
+    rm -f "$WS_HOME/commands.toml.new"
+    python3 -B "$res/pylib/app_config.py" "$res/commands.default.toml" "$WS_HOME/commands.toml" "$over" | sed 's/^/config=/' \
+        || die "could not rebuild $WS_HOME/commands.toml"
     for d in $RESOURCE_SEED_DIRS; do
         [ -d "$res/$d" ] || continue
         while IFS= read -r f; do

@@ -118,10 +118,7 @@ awk '
     /^vim-bin[ \t]*=/ { print "vim-bin = \"nvim\""; next }
     # Jira needs a site + token first: off until "Enable Jira" in the menu
     sec == "[jira]" && /^enabled[ \t]*=/ { print "enabled = false"; next }
-    # /screenshot: the Flameshot defaults, not the owner flameshot.ini
-    # (no apostrophes in here: this awk program is single-quoted)
-    sec == "[screenshot]" && /^contrast-opacity[ \t]*=/ { print "contrast-opacity = 190"; next }
-    sec == "[screenshot]" && /^draw-color[ \t]*=/ { print "draw-color = \"#ff0000\""; next }
+    # machine-specific defaults only (paths, Jira off until it has a token); app settings ship as-is
     sec == "[screenshot]" && /^save-path[ \t]*=/ { print "save-path = \"~/Desktop\""; next }
     { print }' "$ROOT/commands.toml" > "$RES/commands.default.toml"
 printf '%s\n' "$VERSION" > "$RES/VERSION"

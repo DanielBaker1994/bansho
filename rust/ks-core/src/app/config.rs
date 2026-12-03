@@ -1514,11 +1514,19 @@ pub fn save_config_values_at(
 /// config, codec timeout under helper load — the documented silent-no-op
 /// footgun): callers that claim success to the user must check.
 pub fn save_config_values(section: &str, kv: &[(String, Option<String>)]) -> bool {
+    save_config_values_with(&commands_conf_path(), commands_override_path().as_deref(), section, kv)
+}
+
+/// [`save_config_values`] against explicit base / override paths (testable).
+pub fn save_config_values_with(
+    base_path: &Path,
+    over_path: Option<&Path>,
+    section: &str,
+    kv: &[(String, Option<String>)],
+) -> bool {
     // A key the override file sets is saved there (else the change would be
     // shadowed by it); everything else goes to the repo's commands.toml.
-    let over_path = commands_override_path();
     let overridden: Vec<String> = over_path
-        .as_deref()
         .and_then(read_config_text_at)
         .map(|t| {
             override_entries(&t)
@@ -1528,14 +1536,31 @@ pub fn save_config_values(section: &str, kv: &[(String, Option<String>)]) -> boo
                 .collect()
         })
         .unwrap_or_default();
+    // An installed app's commands.toml is app-owned (rebuilt on install by
+    // pylib/app_config.py, "# GENERATED" header): a change made in the app is
+    // saved to the override too, or the next install would drop it.
+    if read_config_text_at(base_path).is_some_and(|t| t.starts_with("# GENERATED")) {
+        if let Some(op) = over_path {
+            let saved_over = if op.exists() {
+                save_config_values_at(op, section, kv)
+            } else {
+                // a comment-only file fails validation: create it with the keys in it
+                let head = "# Personal overrides for bansho (machine-local): tokens, paths, pins.\n";
+                config_text::config_setting_text(head, section, kv).is_some_and(|t| {
+                    op.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) && std::fs::write(op, t).is_ok()
+                })
+            };
+            return saved_over & save_config_values_at(base_path, section, kv);
+        }
+    }
     let (to_over, to_base): (Vec<_>, Vec<_>) =
         kv.iter().cloned().partition(|(k, _)| overridden.contains(k));
     let mut ok = true;
     if !to_over.is_empty() {
-        ok &= save_config_values_at(over_path.as_deref().unwrap(), section, &to_over);
+        ok &= save_config_values_at(over_path.unwrap(), section, &to_over);
     }
     if !to_base.is_empty() {
-        ok &= save_config_values_at(&commands_conf_path(), section, &to_base);
+        ok &= save_config_values_at(base_path, section, &to_base);
     }
     ok
 }
@@ -2023,6 +2048,32 @@ mod tests {
         assert_eq!(get("app", "shell").as_deref(), Some("/bin/zsh"));
         assert_eq!(get("jira", "enabled").as_deref(), Some("true"));
         assert!(!merged.contains("~/notes"), "got: {merged}");
+    }
+
+    #[test]
+    fn an_app_owned_config_saves_changes_to_the_override_too() {
+        if !helper_ready() {
+            eprintln!("skipping: no python helper");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("ws-app-owned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("commands.toml");
+        let over = dir.join("local/commands.toml"); // not created yet
+        std::fs::write(&base, "# GENERATED on install\n[screenshot]\nstart-mode = \"text\"\n").unwrap();
+        let kv = [("start-mode".to_string(), Some("screenshot".to_string()))];
+        assert!(save_config_values_with(&base, Some(&over), "screenshot", &kv));
+        assert!(std::fs::read_to_string(&base).unwrap().contains("start-mode = \"screenshot\""), "live now");
+        let o = std::fs::read_to_string(&over).unwrap();
+        assert!(o.contains("[screenshot]") && o.contains("start-mode = \"screenshot\""), "survives the next install: {o}");
+
+        // a hand-kept (repo) config: unchanged behaviour, the override is not touched
+        std::fs::write(&base, "[screenshot]\nstart-mode = \"text\"\n").unwrap();
+        let _ = std::fs::remove_file(&over);
+        assert!(save_config_values_with(&base, Some(&over), "screenshot", &kv));
+        assert!(!over.exists(), "repo config: no override written");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
