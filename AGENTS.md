@@ -6,8 +6,8 @@ After every change that lands on `main`: commit, then **`make release`**. It pus
 signs the app on this Mac with the stable `kitchen-sink codesign` cert, and REPLACES the one
 GitHub release (new tag `r<commits>-<sha>` published first, then every older release deleted),
 so `releases/latest/download/<zip>` is always the newest build. Other Macs never clone or
-build: `apps-update` (`~/.dotfiles/apps/apps-update.sh`) installs from that release. `make
-install` here builds the same zip and hands it to `apps-update` — ONE install path for every
+build: `~/.dotfiles/setup.sh apps` installs from that release. `make
+install` here builds the same zip and hands it to `setup.sh apps` — ONE install path for every
 Mac; never add another install script. No versioned (`vX.Y.Z`) releases. Same rule in bansho,
 twigly and murmur-youtube.
 
@@ -94,7 +94,7 @@ rewritten `commands.default.toml`, AX helpers in `Resources/helpers-bin`), strip
 the `kitchen-sink codesign` cert; deleting that cert would reset both apps' grants) and
 verifies. It never touches `/Applications` or processes. `--stale` exits 0 when sources
 are newer than the bundle (doctor). `make install` zips that bundle (the same zip `make
-release` publishes) and installs it with `~/.dotfiles/apps/apps-update.sh` — the ONE
+release` publishes) and installs it with `~/.dotfiles/setup.sh apps` — the ONE
 installer every Mac uses: stop (login items booted out first — KeepAlive would respawn the
 agent mid-swap), `xattr -cr`, `sudo rm -rf` + `sudo mv` into `/Applications`, remove legacy
 apps/agents, bootstrap the login item, launch. It also links the repo-root `bansho.app` →
@@ -102,7 +102,7 @@ apps/agents, bootstrap the login item, launch. It also links the repo-root `bans
 writes `.install`. `bin/install.sh uninstall|stop|perms` is all that is left of the old
 installer. Privacy: the app gets **Full Disk Access** once (covers Desktop / Documents /
 Downloads, no per-folder prompts); grants survive rebuilds because the designated
-requirement is stable (same cert). apps-update resets grants + opens the panes only when
+requirement is stable (same cert). setup.sh apps resets grants + opens the panes only when
 the new copy's requirement differs from the one it replaces. Don't export `MACOSX_DEPLOYMENT_TARGET=26.7`
 (corrupt proc-macro dylibs).
 
@@ -444,7 +444,7 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   (LaunchServices, for TCC). The script's main-app cold starts (`kill_main`)
   spare the agent; `make install` boots the login item out, kills it, and
   bootstraps it again after the swap.
-- **Login / KeepAlive**: `make install` (apps-update) writes the LaunchAgent
+- **Login / KeepAlive**: `make install` (setup.sh apps) writes the LaunchAgent
   `~/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist` from
   `config/launchd/…plist`: `open -W -g -n <app> --args quick resident`,
   `KeepAlive` (`make uninstall` removes it). `-W` makes

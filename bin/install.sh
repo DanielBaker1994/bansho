@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # install.sh — uninstall / stop / perms (called by the Makefile). Installing is NOT here:
-# `make install` builds the release zip and hands it to ~/.dotfiles/apps/apps-update.sh,
+# `make install` builds the release zip and hands it to ~/.dotfiles/setup.sh apps,
 # the same installer every other Mac uses.
 #
 #   install.sh uninstall   stop everything, remove the app, login items, grants, caches

@@ -6,7 +6,7 @@
 #   build-app.sh --stale   exit 0 when sources are newer than the bundle (no build)
 #
 # Never touches /Applications or running processes: `make install`
-# (~/.dotfiles/apps/apps-update.sh) owns that. This file's existence is also the "repo mode"
+# (~/.dotfiles/setup.sh apps) owns that. This file's existence is also the "repo mode"
 # marker read by pylib/log_hub.py, settings_hub/paths.py and ks-core paths.rs.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -55,7 +55,7 @@ SIGN="$(sign_id)"
 
 # Version = APP_VERSION's major.minor + the commit count (1.0.<n>): every release is a
 # new version, so an installed app re-runs its home setup (bin/setup-home.sh: re-seeds
-# defaults it can, keeps user edits) on the first launch after `apps-update`.
+# defaults it can, keeps user edits) on the first launch after `setup.sh apps`.
 VERSION="${APP_VERSION%.*}.$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 0)"
 
 # ---- compile -----------------------------------------------------------------

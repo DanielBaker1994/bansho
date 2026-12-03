@@ -46,7 +46,7 @@ Security ▸ Open Anyway. Uninstall:
 **There is ONE command.** From the repo root:
 
 ```
-make install     builds + signs + zips, then installs that zip with apps-update (~/.dotfiles):
+make install     builds + signs + zips, then installs that zip with ~/.dotfiles/setup.sh apps:
                  stops bansho, replaces /Applications/bansho.app, login item, launch
 ```
 
@@ -99,7 +99,7 @@ make dmg                    # build the distributable disk image
   `engines/` pure logic; `panes/` pane focus + vim keys
 - `rust/ws-helpers` — the notify AX helper (`dock_badges`)
 - `bin/build-app.sh` — `cargo build` → the signed `.build/dist/bansho.app`
-- `bin/install.sh` — uninstall / stop / perms (`make install` uses `~/.dotfiles/apps/apps-update.sh`)
+- `bin/install.sh` — uninstall / stop / perms (`make install` uses `~/.dotfiles/setup.sh apps`)
 - `commands.toml` — every user-facing string + window definition (the app is
   config-driven; new windows need no code)
 - `bin/bansho.sh` — hotkey launcher (pings the daemon, launches via
