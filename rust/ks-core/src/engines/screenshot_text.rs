@@ -29,15 +29,17 @@ pub struct ShotOCRConfig {
     pub languages: Vec<String>,
     pub correction: bool,
     /// Vision's `.accurate` level instead of `.fast` (`[screenshot]
-    /// text-accuracy`). On macOS 27 (26A428) `.accurate`'s first call in a
-    /// process takes ~43 s (the model loads), then every call is as quick as
-    /// `.fast` (55 ms for a drag, 137 ms for a whole screen on an M2) and
-    /// far better: it reads the lone "4", "files", "Owner" and
-    /// "2026_11_27" that `.fast` drops or splits. (Earlier notes said it
-    /// failed outright; on 2026-11-27 it loaded, just slowly.)
+    /// text-accuracy`). Measured on macOS 27 (26A428), M2: the first
+    /// `.accurate` call ever compiles the model (~43 s at default QoS, ~220 s
+    /// at background QoS) into `~/Library/Caches/<bundle id>/
+    /// com.apple.e5rt.e5bundlecache/<OS build>/`; every later process with
+    /// the same bundle id loads it in ~150 ms (relaunches, rebuilds and
+    /// re-signs included). Then 50–170 ms a drag, and far better than
+    /// `.fast` (code 28% → 2% char errors, any non-Latin script).
     pub accurate: bool,
     /// `text-accuracy = auto`: load `.accurate` in the background at start
-    /// ([`ShotOCR::warm_up_in_background`]) and use it once it is ready,
+    /// ([`ShotOCR::warm_up_in_background`]) and use it once it is ready (or
+    /// once another bansho process compiled it, [`ShotOCR::accurate_cached`]),
     /// `.fast` until then.
     pub auto_accurate: bool,
 }
@@ -50,7 +52,7 @@ impl Default for ShotOCRConfig {
     fn default() -> Self {
         ShotOCRConfig {
             languages: Vec::new(),
-            correction: true,
+            correction: false,
             accurate: false,
             auto_accurate: false,
         }
@@ -109,6 +111,13 @@ impl ShotOCR {
             }
         }
         Self::upscale_factor(height)
+    }
+
+    /// The clean-up every Copy Text gets: Vision reads `<` / `>` on screen
+    /// as the single guillemets `‹` / `›` (even with correction off: `c <= d`
+    /// came out `c ‹= d`), then [`Self::tidy_paths`].
+    pub fn tidy(text: &str) -> String {
+        Self::tidy_paths(&text.replace('\u{2039}', "<").replace('\u{203A}', ">"))
     }
 
     /// Undo the space `.fast` puts before a file extension in a path:
@@ -301,10 +310,18 @@ impl ShotOCR {
         ShotOCR::join_columns(lines, 0.0)
     }
 
+    /// Most leading spaces [`ShotOCR::join_columns`] gives a row: deeper
+    /// offsets are centred text (a button row, a heading), not indentation.
+    pub const MAX_INDENT: usize = 24;
+
     /// [`ShotOCR::join`], but two blocks on one row whose horizontal gap is
     /// wider than `column_gap` × the line height are joined with a tab
     /// instead of a space — table columns survive the copy (`[screenshot]
-    /// text-column-gap`; `0` = always a space, the Swift behavior).
+    /// text-column-gap`; `0` = always a space, the Swift behavior). A tab only
+    /// when another row has a block on the same left (or right) edge: a lone
+    /// wide gap in code or prose stays a space. Rows that start right of the
+    /// block's left margin keep that offset as leading spaces (offset ÷ the
+    /// average character width), so pasted code keeps its indentation.
     pub fn join_columns(lines: &[ShotOCRLine], column_gap: f64) -> String {
         let mut sorted = lines.to_vec();
         sorted.sort_by(|a, b| {
@@ -330,17 +347,48 @@ impl ShotOCR {
                 rows.push(vec![l]);
             }
         }
-
-        let mut out = String::new();
-        let mut prev: Option<Rect> = None;
-        for r in rows {
-            let mut row = r;
+        for row in rows.iter_mut() {
             row.sort_by(|a, b| {
                 a.bounding_box
                     .min_x()
                     .partial_cmp(&b.bounding_box.min_x())
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
+        }
+
+        // Average character width over every block (box width ÷ characters).
+        let (mut wsum, mut csum) = (0.0, 0usize);
+        for l in rows.iter().flatten() {
+            let n = l.text.trim().chars().count();
+            if n > 0 && l.bounding_box.w > 0.0 {
+                wsum += l.bounding_box.w;
+                csum += n;
+            }
+        }
+        let cw = if csum > 0 { wsum / csum as f64 } else { 0.0 };
+        let left = rows
+            .iter()
+            .map(|r| r[0].bounding_box.min_x())
+            .fold(f64::INFINITY, f64::min);
+        // Indent only against a real margin: two or more rows start on it.
+        let margin_rows = rows
+            .iter()
+            .filter(|r| cw > 0.0 && r[0].bounding_box.min_x() - left < cw * 0.5)
+            .count();
+
+        let shares_edge = |ri: usize, cell: &Rect, tol: f64| {
+            rows.iter().enumerate().any(|(rj, r)| {
+                rj != ri
+                    && r.iter().any(|o| {
+                        (o.bounding_box.min_x() - cell.min_x()).abs() <= tol
+                            || (o.bounding_box.max_x() - cell.max_x()).abs() <= tol
+                    })
+            })
+        };
+
+        let mut out = String::new();
+        let mut prev: Option<Rect> = None;
+        for (ri, row) in rows.iter().enumerate() {
             let mut b = row[0].bounding_box;
             for l in row.iter().skip(1) {
                 b = b.union(&l.bounding_box);
@@ -352,12 +400,21 @@ impl ShotOCR {
                     out.push('\n');
                 }
             }
+            if margin_rows >= 2 {
+                let indent = ((row[0].bounding_box.min_x() - left) / cw).round();
+                if indent >= 1.0 && indent <= Self::MAX_INDENT as f64 {
+                    out.push_str(&" ".repeat(indent as usize));
+                }
+            }
             let mut prev_cell: Option<Rect> = None;
-            for l in &row {
+            for l in row {
                 if let Some(p) = prev_cell {
                     let gap = l.bounding_box.min_x() - p.max_x();
                     let lh = p.h.min(l.bounding_box.h);
-                    let tab = column_gap > 0.0 && lh > 0.0 && gap > column_gap * lh;
+                    let tab = column_gap > 0.0
+                        && lh > 0.0
+                        && gap > column_gap * lh
+                        && shares_edge(ri, &l.bounding_box, (lh * 0.6).max(cw));
                     out.push(if tab { '\t' } else { ' ' });
                 }
                 out.push_str(l.text.trim());
@@ -365,7 +422,7 @@ impl ShotOCR {
             }
             prev = Some(b);
         }
-        out.trim().to_string()
+        out.trim_end().trim_start_matches('\n').to_string()
     }
 
     pub fn text(lines: &[ShotOCRLine]) -> String {
@@ -397,33 +454,43 @@ impl ShotOCR {
     /// `0` when the bitmap context cannot be created. CoreGraphics, CoreText
     /// and Vision only, so any thread; launch prewarms use
     /// [`Self::warm_up_in_background`].
+    /// `may_compile`: this process may pay the one-time `.accurate` compile
+    /// (only the process that owns Hyper+X, the quick agent, passes `true`).
+    /// Others load `.accurate` only once it is compiled (~150 ms).
     #[cfg(target_os = "macos")]
-    pub fn warm_up_in_background(cfg: ShotOCRConfig) {
+    pub fn warm_up_in_background(cfg: ShotOCRConfig, may_compile: bool) {
         // Never on the main thread: a cold Vision load compiles the text model
         // for the Neural Engine and can take many seconds — on main it froze
         // the freshly launched window (2026-11-25 stall sample).
         let _ = std::thread::Builder::new().name("ks-ocr-warmup".into()).spawn(move || {
-            // Actually drop to QOS_CLASS_BACKGROUND (0x09) so macOS runs the
-            // Vision model compilation on efficiency cores instead of P-cores.
+            // QOS_CLASS_UTILITY (0x11): off the P-core rush, but not
+            // QOS_CLASS_BACKGROUND, which made the one-time `.accurate`
+            // compile take ~220 s instead of ~43 s (measured 2026-12-03).
             extern "C" {
                 fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
             }
             unsafe {
-                let _ = pthread_set_qos_class_self_np(0x09, 0);
+                let _ = pthread_set_qos_class_self_np(0x11, 0);
             }
             let ms = ShotOCR::warm_up(&cfg);
             crate::app::logging::ws_log(&format!("screenshot: OCR warm-up {ms} ms (background)"));
-            // `auto`: now load `.accurate` (~43 s once per process, on this
-            // thread, low priority) and switch to it when it reads.
-            if cfg.auto_accurate && !cfg.accurate {
-                let acc = ShotOCRConfig { accurate: true, ..cfg.clone() };
-                let (ms, lines) = ShotOCR::warm_up_lines(&acc);
-                if lines > 0 {
-                    ACCURATE_READY.store(true, std::sync::atomic::Ordering::SeqCst);
-                    crate::app::logging::ws_log(&format!("screenshot: accurate OCR ready after {ms} ms (background)"));
-                } else {
-                    crate::app::logging::ws_log(&format!("screenshot: accurate OCR did not load ({ms} ms); staying on fast"));
-                }
+            if !(cfg.auto_accurate && !cfg.accurate) {
+                return;
+            }
+            let cached = Self::accurate_cached();
+            if !cached && !may_compile {
+                crate::app::logging::ws_log("screenshot: accurate OCR not compiled yet (the quick agent compiles it); fast until then");
+                return;
+            }
+            let acc = ShotOCRConfig { accurate: true, ..cfg.clone() };
+            let (ms, lines) = ShotOCR::warm_up_lines(&acc);
+            if lines > 0 {
+                ACCURATE_READY.store(true, std::sync::atomic::Ordering::SeqCst);
+                Self::mark_accurate_cached();
+                let how = if cached { "loaded from the model cache" } else { "compiled once for this bundle id + macOS build" };
+                crate::app::logging::ws_log(&format!("screenshot: accurate OCR ready after {ms} ms ({how})"));
+            } else {
+                crate::app::logging::ws_log(&format!("screenshot: accurate OCR did not load ({ms} ms); staying on fast"));
             }
         });
     }
@@ -434,9 +501,56 @@ impl ShotOCR {
     }
 
     /// The level a Copy Text uses now: explicit `accurate`, or `auto` once
-    /// the accurate model is ready.
+    /// the accurate model is ready here or compiled by another bansho process
+    /// (then this one loads it in ~150 ms on first use).
     pub fn use_accurate(accurate: bool, auto_accurate: bool) -> bool {
-        accurate || (auto_accurate && Self::accurate_ready())
+        accurate || (auto_accurate && (Self::accurate_ready() || Self::accurate_cached()))
+    }
+
+    /// Our marker beside Vision's compiled-model cache:
+    /// `~/Library/Caches/<bundle id>/bansho-ocr-accurate`, holding the macOS
+    /// build it was compiled on. Kept in the same folder so a cache purge
+    /// drops both. `None` outside an app bundle (tests, CLIs).
+    #[cfg(target_os = "macos")]
+    fn accurate_marker() -> Option<(std::path::PathBuf, String)> {
+        let bid = objc2_foundation::NSBundle::mainBundle().bundleIdentifier()?.to_string();
+        let home = std::env::var("HOME").ok()?;
+        let dir = std::path::Path::new(&home).join("Library/Caches").join(bid);
+        let ver = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersionString().to_string();
+        Some((dir, Self::os_build(&ver)?.to_string()))
+    }
+
+    /// `"Version 27.0 (Build 26A428)"` → `"26A428"`.
+    pub fn os_build(version: &str) -> Option<&str> {
+        let i = version.find("Build ")? + "Build ".len();
+        let b = version[i..].trim_end_matches(')').trim();
+        (!b.is_empty()).then_some(b)
+    }
+
+    /// The `.accurate` model is compiled for this bundle id and macOS build:
+    /// our marker names this build and Vision's cache folder for it holds
+    /// at least the three `.accurate` bundles (the fast model adds two).
+    #[cfg(target_os = "macos")]
+    pub fn accurate_cached() -> bool {
+        let Some((dir, build)) = Self::accurate_marker() else { return false };
+        let marked = std::fs::read_to_string(dir.join("bansho-ocr-accurate")).map(|s| s.trim() == build).unwrap_or(false);
+        let entries = std::fs::read_dir(dir.join("com.apple.e5rt.e5bundlecache").join(&build))
+            .map(|d| d.flatten().filter(|e| std::fs::read_dir(e.path()).map(|mut x| x.next().is_some()).unwrap_or(false)).count())
+            .unwrap_or(0);
+        marked && entries >= 3
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn accurate_cached() -> bool {
+        false
+    }
+
+    #[cfg(target_os = "macos")]
+    fn mark_accurate_cached() {
+        if let Some((dir, build)) = Self::accurate_marker() {
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(dir.join("bansho-ocr-accurate"), format!("{build}\n"));
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -622,10 +736,72 @@ mod tests {
     #[test]
     fn join_columns_tabs_wide_gaps_only() {
         // Boxes are 100 wide, 20 tall: x=110 is a 10 pt gap, x=300 a 100 pt one.
-        let row = [line("Name", 0.0, 0.0), line("In", 110.0, 0.0), line("Owner", 300.0, 0.0)];
-        assert_eq!(ShotOCR::join_columns(&row, 1.5), "Name In\tOwner", "only the wide gap tabs");
-        assert_eq!(ShotOCR::join_columns(&row, 0.0), "Name In Owner", "0 = the old join");
-        assert_eq!(ShotOCR::join(&row), ShotOCR::join_columns(&row, 0.0));
+        // Two rows, so the x=300 column edge is shared.
+        let rows = [
+            line("Name", 0.0, 0.0), line("In", 110.0, 0.0), line("Owner", 300.0, 0.0),
+            line("a.pdf", 0.0, 30.0), line("Docs", 110.0, 30.0), line("daniel", 300.0, 30.0),
+        ];
+        assert_eq!(
+            ShotOCR::join_columns(&rows, 1.5),
+            "Name In\tOwner\na.pdf Docs\tdaniel",
+            "only the wide gap tabs"
+        );
+        assert_eq!(ShotOCR::join_columns(&rows, 0.0), "Name In Owner\na.pdf Docs daniel", "0 = the old join");
+        assert_eq!(ShotOCR::join(&rows), ShotOCR::join_columns(&rows, 0.0));
+    }
+
+    fn boxed(t: &str, x: f64, y: f64, w: f64) -> ShotOCRLine {
+        ShotOCRLine::new(t, Rect::new(x, y, w, 20.0))
+    }
+
+    #[test]
+    fn join_columns_tabs_need_a_shared_edge() {
+        // One wide gap on one row only (code, prose): a space, not a tab.
+        let lone = [line("let v", 0.0, 0.0), line("= vec![]", 300.0, 0.0), line("next line", 0.0, 30.0)];
+        assert_eq!(ShotOCR::join_columns(&lone, 1.0), "let v = vec![]\nnext line");
+        // Right-aligned numbers share a right edge: still a column.
+        let right = [
+            boxed("Size", 0.0, 0.0, 40.0), boxed("12 KB", 300.0, 0.0, 50.0),
+            boxed("Total", 0.0, 30.0, 50.0), boxed("1.2 MB", 290.0, 30.0, 60.0),
+        ];
+        assert_eq!(ShotOCR::join_columns(&right, 1.0), "Size\t12 KB\nTotal\t1.2 MB");
+    }
+
+    #[test]
+    fn join_columns_keeps_indentation() {
+        // 10 px per character: an 8-char line is 80 wide.
+        let code = [
+            boxed("fn main", 0.0, 0.0, 70.0),
+            boxed("let x = 1;", 40.0, 25.0, 100.0),
+            boxed("if x {", 40.0, 50.0, 60.0),
+            boxed("go();", 80.0, 75.0, 50.0),
+            boxed("}", 0.0, 100.0, 10.0),
+        ];
+        assert_eq!(
+            ShotOCR::join_columns(&code, 1.0),
+            "fn main\n    let x = 1;\n    if x {\n        go();\n}"
+        );
+        // Small box jitter (under half a character) is not indentation.
+        let jitter = [boxed("one", 0.0, 0.0, 30.0), boxed("two", 3.0, 25.0, 30.0), boxed("six", 1.0, 50.0, 30.0)];
+        assert_eq!(ShotOCR::join_columns(&jitter, 1.0), "one\ntwo\nsix");
+        // Far right of the margin = centred text, not indentation.
+        let centred = [boxed("Title text", 0.0, 0.0, 100.0), boxed("body line", 0.0, 25.0, 90.0), boxed("OK", 400.0, 50.0, 20.0)];
+        assert_eq!(ShotOCR::join_columns(&centred, 1.0), "Title text\nbody line\nOK");
+        // No margin to measure against (one row starts left): no indent.
+        let single = [boxed("a", 0.0, 0.0, 10.0), boxed("b", 50.0, 25.0, 10.0)];
+        assert_eq!(ShotOCR::join_columns(&single, 1.0), "a\nb");
+    }
+
+    #[test]
+    fn tidy_maps_guillemets_to_angle_brackets() {
+        assert_eq!(ShotOCR::tidy("if a \u{2039}= b { x \u{2039}\u{2039} 3 }"), "if a <= b { x << 3 }");
+        assert_eq!(ShotOCR::tidy("Vec\u{2039}u8\u{203A} at /x/a. rs"), "Vec<u8> at /x/a.rs");
+    }
+
+    #[test]
+    fn os_build_parses_the_version_string() {
+        assert_eq!(ShotOCR::os_build("Version 27.0 (Build 26A428)"), Some("26A428"));
+        assert_eq!(ShotOCR::os_build("Version 27.0"), None);
     }
 
     #[test]

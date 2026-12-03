@@ -536,8 +536,7 @@ fn tri(s: Option<&str>) -> Option<bool> {
 pub struct ShotOCRConfigModel {
     pub languages: Vec<String>,
     pub correction: bool,
-    /// `[screenshot] text-accuracy = accurate` (default `fast`; see
-    /// `ShotOCRConfig::accurate`).
+    /// `[screenshot] text-accuracy = accurate` (see `ShotOCRConfig::accurate`).
     pub accurate: bool,
     /// `[screenshot] text-column-gap`: blocks on one row further apart than
     /// this × the line height are joined with a tab (0 = a space).
@@ -553,11 +552,11 @@ impl Default for ShotOCRConfigModel {
     fn default() -> Self {
         ShotOCRConfigModel {
             languages: Vec::new(),
-            correction: true,
+            correction: false,
             accurate: false,
             column_gap: 0.0,
             barcodes: true,
-            auto_accurate: false,
+            auto_accurate: true,
         }
     }
 }
@@ -904,14 +903,14 @@ impl ScreenshotConfig {
             .map(|p| p.trim().to_string())
             .filter(|p| !p.is_empty())
             .collect();
-        c.ocr.correction = b("text-correction", true);
+        c.ocr.correction = b("text-correction", false);
         c.ocr.barcodes = b("text-barcodes", true);
         c.code_toast = s("code-toast", &d.code_toast);
         c.grab_copies_hex = b("grab-copies-hex", true);
         c.hex_toast = s("hex-toast", &d.hex_toast);
         // fast | accurate | auto (default: fast until the accurate model has
         // loaded in the background, then accurate).
-        let acc = s("text-accuracy", "fast").to_lowercase();
+        let acc = s("text-accuracy", "auto").to_lowercase();
         c.ocr.accurate = acc == "accurate";
         c.ocr.auto_accurate = acc == "auto";
         c.ocr.column_gap = e
@@ -6286,6 +6285,23 @@ mod shot_cg {
     /// the bytes are not a picture (`image_files::sniff_image`) or ImageIO
     /// cannot decode them. Huge images come back at most `max_px` on the
     /// long side (the editor canvas could not hold more anyway).
+    /// Encoded image bytes (a [`ShotImage`]'s PNG) → `CGImage` through ImageIO,
+    /// which is thread-safe (Copy Text decodes on its worker thread).
+    pub fn decode_png_any_thread(bytes: &[u8]) -> Option<Retained<CGImage>> {
+        use objc2_core_foundation::CFData;
+        use objc2_image_io::CGImageSource;
+        crate::engines::image_files::sniff_image(bytes)?;
+        let data = CFData::from_bytes(bytes);
+        // SAFETY: ImageIO calls with valid CF objects; the source owns its copy.
+        unsafe {
+            let src = CGImageSource::with_data(&data, None)?;
+            if src.count() == 0 {
+                return None;
+            }
+            src.image_at_index(src.primary_image_index(), None).map(|i| i.into())
+        }
+    }
+
     pub fn decode_image_file(path: &str, max_px: i64) -> Option<Retained<CGImage>> {
         use objc2_core_foundation::{CFBoolean, CFData, CFDictionary, CFNumber, CFString, CFType};
         use objc2_image_io::{
@@ -9895,6 +9911,9 @@ pub struct ScreenshotController {
     delay_gen: u64,
     forced_save_path: Option<String>,
     ocr_warm: bool,
+    /// Copy Text reads (Vision) still running on a worker
+    /// ([`Self::read_in_background`]); a socket reply waits for them.
+    pub ocr_pending: usize,
     #[cfg(target_os = "macos")]
     overlay_panels: OverlayPanels,
     /// Real pin windows, parallel to `pins` (`None` = model-only, off the main
@@ -9952,6 +9971,7 @@ impl ScreenshotController {
             delay_gen: 0,
             forced_save_path: None,
             ocr_warm: false,
+            ocr_pending: 0,
             #[cfg(target_os = "macos")]
             overlay_panels: OverlayPanels::default(),
             #[cfg(target_os = "macos")]
@@ -11154,28 +11174,37 @@ impl ScreenshotController {
     #[cfg(target_os = "macos")]
     pub fn copy_text_from_files(&mut self, paths: &[String]) {
         let cfg = self.session.as_ref().map(|s| s.cfg.clone()).unwrap_or_else(ScreenshotConfig::load);
-        let mut parts: Vec<String> = Vec::new();
-        let mut codes = 0;
-        for p in paths {
-            let Some(cg) = shot_cg::decode_image_file(p, EDITOR_MAX_IMAGE_PX) else { continue };
-            let Some(img) = encode_shot_image(&cg) else { continue };
-            let read = ocr_text(&img, &cfg.ocr);
-            codes += read.codes;
-            if !read.text.is_empty() {
-                parts.push(read.text);
-            }
-        }
-        let text = parts.join("\n\n");
-        self.last_output = json!({"outcome": "text", "files": paths.len(), "codes": codes, "chars": text.chars().count()});
-        if text.is_empty() {
-            ScreenToast::show(&mut self.toast, cfg.no_text_toast.clone(), "exclamationmark.triangle.fill");
-        } else if codes > 0 && parts.len() == codes {
-            let what = if codes == 1 { "a QR code".to_string() } else { format!("{codes} codes") };
-            self.copy_text_titled(&text, &cfg, Some(cfg.code_toast.replace("{}", &what)));
-        } else {
-            self.copy_text(&text, &cfg);
-        }
-        self.note(format!("screenshot: text from {} file(s), {} chars", paths.len(), text.chars().count()));
+        let (ocr, files) = (cfg.ocr.clone(), paths.to_vec());
+        self.last_output = json!({"outcome": "text", "pending": true, "files": paths.len()});
+        self.read_in_background(
+            move || {
+                let mut parts: Vec<String> = Vec::new();
+                let mut codes = 0;
+                for p in &files {
+                    let Some(cg) = shot_cg::decode_image_file(p, EDITOR_MAX_IMAGE_PX) else { continue };
+                    let Some(img) = encode_shot_image(&cg) else { continue };
+                    let read = ocr_text(&img, &ocr);
+                    codes += read.codes;
+                    if !read.text.is_empty() {
+                        parts.push(read.text);
+                    }
+                }
+                (files.len(), parts, codes)
+            },
+            move |c, (n, parts, codes)| {
+                let text = parts.join("\n\n");
+                c.last_output = json!({"outcome": "text", "files": n, "codes": codes, "chars": text.chars().count()});
+                if text.is_empty() {
+                    ScreenToast::show(&mut c.toast, cfg.no_text_toast.clone(), "exclamationmark.triangle.fill");
+                } else if codes > 0 && parts.len() == codes {
+                    let what = if codes == 1 { "a QR code".to_string() } else { format!("{codes} codes") };
+                    c.copy_text_titled(&text, &cfg, Some(cfg.code_toast.replace("{}", &what)));
+                } else {
+                    c.copy_text(&text, &cfg);
+                }
+                c.note(format!("screenshot: text from {} file(s), {} chars", n, text.chars().count()));
+            },
+        );
     }
 
     /// Recents ▸ Copy (menu or Cmd+C): the shot onto the clipboard. The
@@ -11285,23 +11314,71 @@ impl ScreenshotController {
         }
     }
 
-    pub fn deliver_text(&mut self, img: &ShotImage, cfg: &ScreenshotConfig, args: &ShotArgs) {
-        // Real Vision pass over the rendered capture (Swift `deliverText` →
-        // `ShotOCR.text(img, cfg.ocr)`). Failures (no permission, off-main, a
-        // non-decodable image) degrade to the empty string → the no-text toast.
+    /// Run `work` (a Vision read) on a worker thread, then `done` on the main
+    /// thread with the controller locked, so a Copy Text never blocks the UI
+    /// (a first Chinese / Japanese / Korean read loads a model for seconds).
+    /// Synchronous when the controller is not wired (tests, headless).
+    pub fn read_in_background<R: Send + 'static>(
+        &mut self,
+        work: impl FnOnce() -> R + Send + 'static,
+        done: impl FnOnce(&mut ScreenshotController, R) + Send + 'static,
+    ) {
+        #[cfg(target_os = "macos")]
+        if self.is_wired() {
+            let weak = self.self_ref.clone();
+            self.ocr_pending += 1;
+            let spawned = std::thread::Builder::new().name("ks-copy-text".into()).spawn(move || {
+                let r = work();
+                crate::platform::run_on_main(move || {
+                    let Some(ctrl) = weak.upgrade() else { return };
+                    let Ok(mut c) = ctrl.lock() else { return };
+                    c.ocr_pending = c.ocr_pending.saturating_sub(1);
+                    done(&mut c, r);
+                    c.redraw_overlays();
+                });
+            });
+            if spawned.is_err() {
+                self.ocr_pending -= 1;
+                crate::app::logging::ws_log("screenshot: Copy Text worker did not start");
+            }
+            return;
+        }
+        let r = work();
+        done(self, r);
+    }
+
+    /// A Hyper+X Copy Text: read the capture off the main thread, then copy
+    /// it, toast, and answer the socket (`then_table`: open Text to Table
+    /// when something was read).
+    pub fn deliver_text(&mut self, img: &ShotImage, cfg: &ScreenshotConfig, args: &ShotArgs, then_table: bool) {
         let started = now_millis();
-        let read = ocr_text(img, &cfg.ocr);
+        let (img2, ocr) = (img.clone(), cfg.ocr.clone());
+        let (cfg, args, size) = (cfg.clone(), args.clone(), (img.width, img.height));
+        self.last_output = json!({"outcome": "text", "pending": true, "size": [size.0, size.1]});
+        self.read_in_background(
+            move || ocr_text(&img2, &ocr),
+            move |c, read| {
+                c.finish_text(read, now_millis() - started, size, &cfg, &args);
+                if then_table && c.last_output["chars"].as_u64().unwrap_or(0) > 0 {
+                    crate::app::hooks::open_text_table();
+                }
+            },
+        );
+    }
+
+    /// Main thread, after [`Self::deliver_text`]'s read: record, copy, toast,
+    /// reply.
+    fn finish_text(&mut self, read: ReadText, ms: i64, size: (i64, i64), cfg: &ScreenshotConfig, args: &ShotArgs) {
         let text = read.text;
-        let ms = (now_millis() - started).max(0);
         let chars = text.chars().count();
         self.last_output = json!({
             "outcome": "text",
-            "size": [img.width, img.height],
+            "size": [size.0, size.1],
             "chars": chars,
             "codes": read.codes,
-            "accurate": crate::engines::screenshot_text::ShotOCR::use_accurate(cfg.ocr.accurate, cfg.ocr.auto_accurate),
+            "accurate": read.accurate,
             "text": crate::engines::screenshot_text::ShotOCR::truncate(&text, 4000),
-            "ms": ms,
+            "ms": ms.max(0),
         });
         if text.is_empty() {
             ScreenToast::show(
@@ -11316,10 +11393,7 @@ impl ScreenshotController {
             self.copy_text(&text, cfg);
         }
         self.reply = Some(if args.raw { text.into_bytes() } else { Vec::new() });
-        self.note(format!(
-            "screenshot: text {} chars from {}x{}",
-            chars, img.width, img.height
-        ));
+        self.note(format!("screenshot: text {} chars from {}x{}", chars, size.0, size.1));
     }
 
     /// Drive a finished [`ShotSession`] through the CG render and its delivery
@@ -11449,10 +11523,7 @@ impl ScreenshotController {
             if let Some(png) = &img.png {
                 self.history.record_png(png, cfg.history.max(0) as usize);
             }
-            self.deliver_text(&img, &cfg, &args);
-            if open_text_table && self.last_output["chars"].as_u64().unwrap_or(0) > 0 {
-                crate::app::hooks::open_text_table();
-            }
+            self.deliver_text(&img, &cfg, &args, open_text_table);
             return;
         }
         self.last_output = json!({
@@ -11984,13 +12055,6 @@ impl ScreenshotController {
     }
 }
 
-/// `ShotOCR.text(img, cfg.ocr)` over a rendered capture: decode the PNG back to
-/// a `CGImage`, run `VNRecognizeTextRequest`, and join the lines.
-///
-/// Never errors. AppKit/Vision run on the main thread only (the macOS image
-/// seam this module shares with `pin_window::decode_png`); off the main
-/// thread, with no Screen Recording permission, or with bytes that are not a
-/// decodable image, this degrades to the empty string — the "no text" path.
 /// What Copy Text read: barcode payloads when the area holds a QR / barcode
 /// (and `text-barcodes` is on), else the OCR text.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -11998,24 +12062,28 @@ pub struct ReadText {
     pub text: String,
     /// How many barcodes the text came from (0 = OCR).
     pub codes: usize,
+    /// Read with Vision's `.accurate` level (else `.fast`).
+    pub accurate: bool,
 }
 
+/// THE Copy Text read, shared by Hyper+X, Recents ▸ Copy Text and Files ▸
+/// Copy Text from Picture: decode the PNG (ImageIO), barcodes first, else
+/// `VNRecognizeTextRequest`, joined and tidied. Any thread (callers run it on
+/// a worker, [`ScreenshotController::read_in_background`]). Never errors:
+/// bytes that are not a decodable image degrade to the empty string.
 fn ocr_text(img: &ShotImage, ocr: &ShotOCRConfigModel) -> ReadText {
     #[cfg(target_os = "macos")]
     {
-        if objc2::MainThreadMarker::new().is_none() {
-            return ReadText::default();
-        }
         let Some(png) = img.png.as_deref() else {
             return ReadText::default();
         };
-        let Some(image) = pin_window::decode_png(png) else {
+        let Some(image) = shot_cg::decode_png_any_thread(png) else {
             return ReadText::default();
         };
         if ocr.barcodes {
             let codes = crate::engines::screenshot_text::ShotOCR::barcodes(&image);
             if !codes.is_empty() {
-                return ReadText { text: codes.join("\n"), codes: codes.len() };
+                return ReadText { text: codes.join("\n"), codes: codes.len(), accurate: false };
             }
         }
         let cfg = crate::engines::screenshot_text::ShotOCRConfig {
@@ -12025,10 +12093,10 @@ fn ocr_text(img: &ShotImage, ocr: &ShotOCRConfigModel) -> ReadText {
             auto_accurate: false,
         };
         let lines = crate::engines::screenshot_text::ShotOCR::recognize_text(&image, &cfg);
-        let text = crate::engines::screenshot_text::ShotOCR::tidy_paths(
+        let text = crate::engines::screenshot_text::ShotOCR::tidy(
             &crate::engines::screenshot_text::ShotOCR::join_columns(&lines, ocr.column_gap),
         );
-        ReadText { text, codes: 0 }
+        ReadText { text, codes: 0, accurate: cfg.accurate }
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -12147,7 +12215,7 @@ pub fn run_screenshot_message(
         #[cfg(target_os = "macos")]
         c.redraw_overlays();
         crate::app::logging::log_hotkey_shown(Some("screenshot"));
-        let finished = c.is_idle();
+        let finished = c.is_idle() && c.ocr_pending == 0;
         (finished, if finished { c.reply.take() } else { None })
     };
     let Some(reply) = reply else { return };
@@ -12159,7 +12227,7 @@ pub fn run_screenshot_message(
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(50));
         let mut c = controller.lock().unwrap();
-        if c.is_idle() {
+        if c.is_idle() && c.ocr_pending == 0 {
             let data = c.reply.take();
             drop(c);
             reply.send_bytes(data.as_deref().unwrap_or_default());
@@ -13054,10 +13122,11 @@ mod tests {
     fn ocr_accuracy_setting() {
         let mut e = HashMap::new();
         let c = ScreenshotConfig::from_entries(&e);
-        assert!(!c.ocr.auto_accurate && !c.ocr.accurate, "fast by default (accurate fails on macOS 27 in the app)");
-        e.insert("text-accuracy".to_string(), "auto".to_string());
+        assert!(c.ocr.auto_accurate && !c.ocr.accurate, "auto by default: accurate once compiled");
+        assert!(!c.ocr.correction, "no language correction by default (it mangles code)");
+        e.insert("text-accuracy".to_string(), "fast".to_string());
         let c = ScreenshotConfig::from_entries(&e);
-        assert!(c.ocr.auto_accurate && !c.ocr.accurate);
+        assert!(!c.ocr.auto_accurate && !c.ocr.accurate);
         e.insert("text-accuracy".to_string(), "Accurate".to_string());
         assert!(ScreenshotConfig::from_entries(&e).ocr.accurate);
         assert!(!crate::engines::screenshot_text::ShotOCR::use_accurate(false, false));
@@ -14242,7 +14311,7 @@ mod tests {
         let mut c = ScreenshotController::new();
         let cfg = ScreenshotConfig::default();
         let img = ShotImage::with_png(20, 10, b"not-an-image".to_vec());
-        c.deliver_text(&img, &cfg, &ShotArgs::default());
+        c.deliver_text(&img, &cfg, &ShotArgs::default(), false);
         assert_eq!(c.last_output["outcome"], "text");
         assert_eq!(c.last_output["size"], json!([20, 10]));
         assert_eq!(c.last_output["chars"], 0);

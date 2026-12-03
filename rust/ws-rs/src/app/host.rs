@@ -3560,9 +3560,10 @@ mod daemon_ui {
                 on_ui(|ui| ui.prewarm_palette());
             })
             .ok();
-        // Hyper+X lives in the quick agent (which warms Vision OCR at
-        // QOS_CLASS_BACKGROUND); skip duplicate eager ~43 s OCR compilation
-        // in the main daemon — it still warms lazily on first OCR use.
+        // Hyper+X lives in the quick agent, which compiles Vision's accurate
+        // OCR model once per bundle id + macOS build; this daemon never
+        // compiles it, and its Copy Text (Files / Recents) uses it as soon as
+        // it is cached (`ShotOCR::use_accurate`, ~150 ms load on first use).
         let _ = shot_prewarm;
         // The window's local keyDown guard (mirrors `PopupWindow.installMonitors`):
         // the block holds the UI weakly so AppKit's monitor retains no cycle.

@@ -2039,7 +2039,7 @@ mod appkit {
         let _ = dispatch2::DispatchQueue::main().after(dispatch2::DispatchTime::NOW.time(1_500_000_000), move || {
             let plan = shot.lock().unwrap().prewarm_plan();
             if let Some(cfg) = plan {
-                crate::engines::screenshot_text::ShotOCR::warm_up_in_background(cfg);
+                crate::engines::screenshot_text::ShotOCR::warm_up_in_background(cfg, true);
             }
         });
 

@@ -177,12 +177,14 @@ copy-on-double-click = false
 return = "copy"
 start-mode = "text"
 text-languages = ""
-text-correction = true
-# fast | accurate | auto. Keep fast. On macOS 27 Vision's accurate model takes
-# ~45-60 s to load per process, and every Copy Text started meanwhile freezes
-# until it finishes (auto loads it at start); after loading it still fails in
-# the app ("CRImageReaderError error 1") and Copy Text falls back to fast.
-text-accuracy = "fast"
+# Vision's language correction "fixes" code (vec! [, format! (, { -> <): off.
+text-correction = false
+# fast | accurate | auto. auto = fast until the accurate model is ready, then
+# accurate (far better: small text, code, symbols, any script). Its first use
+# compiles it once per bundle id + macOS build (~45 s, in the background, quick
+# agent only) into ~/Library/Caches/dev.danielbaker.bansho; after that every
+# launch loads it in ~150 ms. Measured on macOS 27 (26A428), 2026-12-03.
+text-accuracy = "auto"
 text-column-gap = 1.0
 text-toast = "Copied {} to clipboard"
 no-text-toast = "No text found"

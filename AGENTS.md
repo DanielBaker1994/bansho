@@ -178,7 +178,7 @@ An agent can drive and verify the app over the socket — no computer control:
   `export KS_SOCKET=$(bin/ks-mcp-sandbox.sh sock)` then `printf 'state\n' | nc -U -w3 "$KS_SOCKET"`.
   The app's `HOME` is a short alias `/tmp/ksb-<hash>` of `$SANDBOX/home` (`… home` prints it) so
   nvim's `--listen` socket stays under the 103-byte AF_UNIX limit; with the long path nvim RPC failed.
-  `bin/ks-ocr <png>` turns a capture into JSON text lines (+ a blank-pane check) for non-vision agents.
+  `bin/ks-ocr <png>` turns a capture into JSON text lines (+ a blank-pane check) for non-vision agents; it reads with the app's `[screenshot] text-accuracy` / `text-correction` (JSON `level`, `correction`; override with `--level fast|accurate --correction on|off`).
 - **`bin/ks-mcp-sandbox.sh start --gui`** (verified 2026-10-12): launches the real windowed app,
   isolated like the headless sandbox, via `open -n -g --env … bansho.app --args show`
   (LaunchServices, so the bundle's TCC grants apply). The app no longer depends on AeroSpace;
@@ -386,7 +386,13 @@ socket; files, jira, confluence, ai). Replies > 8 KB are fine
 decision): no workspace rows, no header workspace strip, no focus bridge, no
 pre-toggle IPC. `hotkey::HOTKEY_MODES` (`window`, `jira`, `files`,
 `confluence`, `ai`) are just the main socket's view-toggle messages. `[screenshot] text-column-gap` (× line height; 0 = off) makes
-Copy Text join wide-gapped blocks on a row with a tab so tables keep columns.
+Copy Text join wide-gapped blocks on a row with a tab so tables keep columns
+(only where another row shares that column edge); indented rows keep leading spaces.
+Copy Text reads on a worker thread (`ScreenshotController::read_in_background`, the one
+path for Hyper+X, Recents and Files); socket replies wait for it (`ocr_pending`).
+`text-accuracy = auto`: the quick agent compiles Vision's accurate model once per bundle id
++ macOS build (~45 s, `~/Library/Caches/dev.danielbaker.bansho/com.apple.e5rt.e5bundlecache`,
+our marker `bansho-ocr-accurate`); then every process loads it in ~150 ms.
 **Hyper+S / Hyper+X live in the quick agent** (below), not in the main
 daemon; the main daemon keeps `show` / `do:` / `screenshot` on its own socket
 for in-window use and tests. The rules in this paragraph apply to both.
