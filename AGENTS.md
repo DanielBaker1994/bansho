@@ -48,7 +48,9 @@ in Nov 2026 by owner decision.
    keys are routed explicitly (the key router `route_key_event` /
    `ui::popup::route_key` must forward edit shortcuts to the focused field
    editor; sheets route paste to their field editor and set
-   `initialFirstResponder`).
+   `initialFirstResponder`). Exception (owner, 2026-12-03): in the screenshot overlay
+   Cmd/Ctrl+C always takes the shot, even from a text box or the save card
+   (`ShotSession::handle_key`); Cmd+X/V still edit there.
 2. **Right-click menus** in file browsers offer: copy file,
    copy absolute path, reveal in the app's own Files view. (The notes app
    was removed Nov 2026; markdown editing, snippets and the document-style

@@ -123,7 +123,6 @@ awk '
     sec == "[screenshot]" && /^contrast-opacity[ \t]*=/ { print "contrast-opacity = 190"; next }
     sec == "[screenshot]" && /^draw-color[ \t]*=/ { print "draw-color = \"#ff0000\""; next }
     sec == "[screenshot]" && /^save-path[ \t]*=/ { print "save-path = \"~/Desktop\""; next }
-    sec == "[screenshot]" && /^start-mode[ \t]*=/ { print "start-mode = \"screenshot\""; next }
     { print }' "$ROOT/commands.toml" > "$RES/commands.default.toml"
 printf '%s\n' "$VERSION" > "$RES/VERSION"
 

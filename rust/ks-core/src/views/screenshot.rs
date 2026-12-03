@@ -890,7 +890,7 @@ impl ScreenshotConfig {
             .iter()
             .map(|(key, label, text)| (label.to_string(), s(key, text)))
             .collect();
-        c.start_text = s("start-mode", "screenshot").to_lowercase() == "text";
+        c.start_text = s("start-mode", "text").to_lowercase() == "text";
         c.ocr.languages = s("text-languages", "")
             .split(',')
             .map(|p| p.trim().to_string())
@@ -3694,6 +3694,15 @@ impl ShotSession {
         }
         let text_responder = self.editing.is_some() || self.save_card.is_some();
 
+        // Owner (2026-12-03): Cmd/Ctrl+C captures even while a text box or the
+        // save card has focus (the draft is committed, the card dropped); it does
+        // not copy the field's text. Same outcome as with nothing focused.
+        if text_responder && (k.cmd || k.ctrl) && is_c {
+            self.close_save_card();
+            self.finish(if k.shift || self.text_mode { ShotOutcome::Text } else { ShotOutcome::Copy });
+            return true;
+        }
+
         if text_responder {
             if is_esc {
                 if self.save_card.is_some() {
@@ -3736,15 +3745,13 @@ impl ShotSession {
                     }
                     return true;
                 }
-                if (k.cmd || k.ctrl) && matches!(ch, Some('c') | Some('x')) {
+                if (k.cmd || k.ctrl) && ch == Some('x') {
                     if let Some(card) = self.save_card.as_mut() {
                         let n = card.field.chars().count();
                         let (a, b) = card.sel.unwrap_or((0, n));
                         let t: String = card.field.chars().skip(a).take(b.saturating_sub(a)).collect();
                         crate::platform::set_text(&t);
-                        if ch == Some('x') {
-                            card.insert("");
-                        }
+                        card.insert("");
                     }
                     return true;
                 }
@@ -3776,13 +3783,11 @@ impl ShotSession {
                     }
                     return true;
                 }
-                if edit && matches!(ch, Some('c') | Some('x')) {
+                if edit && ch == Some('x') {
                     if let Some(e) = &self.editing {
                         crate::platform::set_text(&e.text);
                     }
-                    if ch == Some('x') {
-                        self.edit_text(|s| s.clear());
-                    }
+                    self.edit_text(|s| s.clear());
                     return true;
                 }
                 if k.cmd && ch == Some('b') {
@@ -12835,6 +12840,36 @@ mod tests {
 
     fn ki(code: u16, c: Option<char>, cmd: bool, ctrl: bool) -> KeyInput {
         KeyInput { key_code: code, chars: c, cmd, ctrl, shift: false, opt: false, esc_streak: 0 }
+    }
+
+    #[test]
+    fn cmd_c_captures_even_while_a_text_box_is_focused() {
+        // Owner: Cmd/Ctrl+C takes the shot at once, no Esc off the text box first.
+        for (cmd, ctrl, code, c) in [(true, false, 8, Some('c')), (false, true, 8, Some('\x03'))] {
+            let mut s = session();
+            s.text_mode = false;
+            s.test_select(Rect::new(10.0, 10.0, 200.0, 120.0), Some(0));
+            s.begin_text(0, Point::new(20.0, 20.0), None);
+            s.edit_text(|t| t.push_str("label"));
+            assert!(s.handle_key(&ki(code, c, cmd, ctrl)));
+            assert!(s.finished, "captured");
+            assert_eq!(s.outcome, Some(ShotOutcome::Copy));
+            assert!(s.editing.is_none(), "the draft was committed into the shot");
+            assert_eq!(s.doc.objects.last().map(|o| o.text.as_str()), Some("label"));
+        }
+        let mut s = session();
+        s.text_mode = false;
+        s.test_select(Rect::new(10.0, 10.0, 200.0, 120.0), Some(0));
+        s.save_card = Some(SaveCardState { display: 0, field: "/tmp/x.png".to_string(), sel: None });
+        assert!(s.handle_key(&ki(8, Some('c'), true, false)));
+        assert!(s.finished && s.save_card.is_none(), "the save card does not swallow Cmd+C");
+        assert_eq!(s.outcome, Some(ShotOutcome::Copy));
+    }
+
+    #[test]
+    fn copy_text_is_the_default_start_mode() {
+        let c = ScreenshotConfig::from_entries(&std::collections::HashMap::new());
+        assert!(c.start_text, "no start-mode key: Hyper+X opens on Copy Text");
     }
 
     #[test]
