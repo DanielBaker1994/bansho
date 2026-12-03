@@ -471,7 +471,9 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   (`screenshot::editor_menu_entry` → `open_images_in_editor`, the Recents
   merge path; ImageIO decode applies EXIF orientation). Each process opens
   its own editor. Titles: `[screenshot] editor-menu-title`,
-  `editor-merge-menu-title`.
+  `editor-merge-menu-title`. Same gate: "Copy as Markdown" copies `![](/abs/path)` per picture
+  (spaces → `%20`, one per line; nvim `<leader>pi`'s format, no copy into assets)
+  (`screenshot::copy_markdown_menu_entry`; `markdown-menu-title`, `markdown-toast`).
 - **Shared state**: `~/.cache/bansho/paths.json` has two writers (main
   `PathShelf` via Python `shelf.save`, agent via `path_shelf::pure_add`); both
   write tmp + rename, and the main shelf reloads when the file's mtime moved

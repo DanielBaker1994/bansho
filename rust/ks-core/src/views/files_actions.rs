@@ -1057,11 +1057,14 @@ pub trait FilesHost: Sized + 'static {
         let copy_text = self
             .files_screenshot()
             .and_then(|shot| crate::views::screenshot::copy_text_menu_entry(&shot, &paths));
+        // …and copy `![](path)` links, the way nvim's <leader>pi pastes them.
+        let markdown = crate::views::screenshot::copy_markdown_menu_entry(&paths);
         let mut entries: Vec<MenuEntry> = Vec::new();
         if many {
             entries.extend(quick_look);
             entries.extend(editor);
             entries.extend(copy_text);
+            entries.extend(markdown);
             entries.push(MenuEntry::Separator);
             {
                 let joined = paths.join("\n");
@@ -1111,7 +1114,7 @@ pub trait FilesHost: Sized + 'static {
             };
             entries = crate::views::files::file_context_menu(&first, actions);
             // Quick Look and the editor join the open block, before Reveal.
-            for e in [quick_look, editor, copy_text].into_iter().flatten() {
+            for e in [quick_look, editor, copy_text, markdown].into_iter().flatten() {
                 let at = entries
                     .iter()
                     .position(|e| matches!(e, MenuEntry::Item { title, .. } if title == "Reveal in Files"))

@@ -661,6 +661,10 @@ pub struct ScreenshotConfig {
     pub retake_delay_ms: i64,
     /// Files ▸ right-click on pictures (`text-menu-title`; empty = no row).
     pub text_menu_title: String,
+    /// Files ▸ right-click on pictures ▸ copy `![](path)` (`markdown-menu-title`)
+    /// and its toast (`markdown-toast`, `{}` = “name” / "N items").
+    pub markdown_menu_title: String,
+    pub markdown_toast: String,
 }
 
 impl Default for ScreenshotConfig {
@@ -724,6 +728,8 @@ impl Default for ScreenshotConfig {
             shortcuts: shortcut_rows(false, |_, d| d.to_string()),
             retake_delay_ms: 3000,
             text_menu_title: "Copy Text from Picture".to_string(),
+            markdown_menu_title: "Copy as Markdown".to_string(),
+            markdown_toast: "Copied {} as Markdown".to_string(),
         }
     }
 }
@@ -871,6 +877,8 @@ impl ScreenshotConfig {
         c.delay_ms = i("delay", 0, 0, 60_000);
         c.retake_delay_ms = i("retake-delay", 3, 1, 30) * 1000;
         c.text_menu_title = s("text-menu-title", &d.text_menu_title);
+        c.markdown_menu_title = s("markdown-menu-title", &d.markdown_menu_title);
+        c.markdown_toast = s("markdown-toast", &d.markdown_toast);
         c.font = e
             .get("font")
             .map(|v| v.trim().trim_matches('"').trim_matches('\'').trim().to_string())
@@ -1818,6 +1826,47 @@ pub fn copy_text_menu_entry(
                 c.copy_text_from_files(&paths);
             }
         });
+    }))
+}
+
+/// `![](path)` per picture, one per line: the same link nvim's `<leader>pi`
+/// (img-clip, `url_encode_path`) writes — spaces → `%20`, `\\` → `/`.
+pub fn markdown_image_links(paths: &[String]) -> String {
+    paths
+        .iter()
+        .map(|p| format!("![]({})", p.replace('\\', "/").replace(' ', "%20")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The "Copy as Markdown" row title, or `None` unless `[screenshot]` is on
+/// and **every** path is a real picture (by its bytes).
+pub fn markdown_menu_title(cfg: &ScreenshotConfig, paths: &[String]) -> Option<String> {
+    if paths.is_empty() || !cfg.enabled || cfg.markdown_menu_title.is_empty() {
+        return None;
+    }
+    if !crate::engines::image_files::all_images(paths) {
+        return None;
+    }
+    Some(if paths.len() == 1 {
+        cfg.markdown_menu_title.clone()
+    } else {
+        format!("{} ({})", cfg.markdown_menu_title, paths.len())
+    })
+}
+
+/// Files / Find Recent Files ▸ right-click on pictures ▸ "Copy as Markdown":
+/// [`markdown_image_links`] onto the clipboard as text, with a toast.
+#[cfg(target_os = "macos")]
+pub fn copy_markdown_menu_entry(paths: &[String]) -> Option<crate::ui::menu_kit::MenuEntry> {
+    let cfg = ScreenshotConfig::load();
+    let title = markdown_menu_title(&cfg, paths)?;
+    let (paths, toast) = (paths.to_vec(), cfg.markdown_toast);
+    Some(crate::ui::menu_kit::MenuEntry::item(&title, move || {
+        if crate::platform::set_text(&markdown_image_links(&paths)) {
+            let what = crate::app::hooks::copied_what(&paths);
+            crate::ui::toast::show(&toast.replace("{}", &what), "doc.on.doc");
+        }
     }))
 }
 
@@ -13546,6 +13595,38 @@ mod tests {
         assert_eq!(editor_menu_title(&c.merge, 3), "Merge 3 Photos in Screenshot Editor");
         e.insert("editor-merge-menu-title".to_string(), "Stack {}".to_string());
         assert_eq!(editor_menu_title(&ScreenshotConfig::from_entries(&e).merge, 2), "Stack 2");
+    }
+
+    #[test]
+    fn markdown_links_match_nvim_img_clip() {
+        let one = |p: &str| markdown_image_links(&[p.to_string()]);
+        assert_eq!(one("/Users/d/a.png"), "![](/Users/d/a.png)");
+        assert_eq!(one("/Users/d/My Photos/a b.png"), "![](/Users/d/My%20Photos/a%20b.png)");
+        let many = vec!["/x/a.png".to_string(), "/y z/b.jpg".to_string()];
+        assert_eq!(markdown_image_links(&many), "![](/x/a.png)\n![](/y%20z/b.jpg)");
+    }
+
+    #[test]
+    fn markdown_row_only_for_pictures() {
+        let dir = std::env::temp_dir().join(format!("ks-md-row-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("a.png");
+        std::fs::write(&png, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        let fake = dir.join("fake.png");
+        std::fs::write(&fake, b"not a picture at all").unwrap();
+        let (png, fake) = (png.to_string_lossy().into_owned(), fake.to_string_lossy().into_owned());
+        let mut e = HashMap::new();
+        let c = ScreenshotConfig::from_entries(&e);
+        assert_eq!(markdown_menu_title(&c, &[png.clone()]).as_deref(), Some("Copy as Markdown"));
+        assert_eq!(markdown_menu_title(&c, &[png.clone(), png.clone()]).as_deref(), Some("Copy as Markdown (2)"));
+        assert_eq!(markdown_menu_title(&c, &[fake.clone()]), None, "judged by bytes, not .png");
+        assert_eq!(markdown_menu_title(&c, &[png.clone(), fake]), None, "every file must be a picture");
+        assert_eq!(markdown_menu_title(&c, &[]), None);
+        e.insert("markdown-menu-title".to_string(), "MD".to_string());
+        assert_eq!(markdown_menu_title(&ScreenshotConfig::from_entries(&e), &[png.clone()]).as_deref(), Some("MD"));
+        e.insert("enabled".to_string(), "false".to_string());
+        assert_eq!(markdown_menu_title(&ScreenshotConfig::from_entries(&e), &[png]), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Real decode: a PNG round-trips at native size; a text file named

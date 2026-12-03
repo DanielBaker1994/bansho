@@ -196,6 +196,9 @@ grab-copies-hex = true
 hex-toast = "Copied {}"
 # Files / Find Recent Files ▸ right-click on pictures (empty = no row).
 text-menu-title = "Copy Text from Picture"
+# …and copy them as `![](/abs/path)` (spaces as %20), like nvim <leader>pi.
+markdown-menu-title = "Copy as Markdown"
+markdown-toast = "Copied {} as Markdown"
 save-path = "/private/tmp"
 save-path-fixed = false
 filename-pattern = "%F_%H-%M"
