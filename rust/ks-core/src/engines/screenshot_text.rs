@@ -275,6 +275,79 @@ impl ShotOCR {
         out
     }
 
+    /// Live Text (VisionKit `ImageAnalyzer`) on encoded image bytes, through
+    /// the `bin/ks-livetext` helper (the API is Swift-only on macOS). Copy
+    /// Text's stand-in for `.fast` while `.accurate` is still compiling: Live
+    /// Text runs in a system service, so it reads at accurate quality with no
+    /// per-app compile (~0.1–0.5 s a call; ~3 s if the service was cold). Text
+    /// only, no boxes: table columns become lines. `None` when the helper is
+    /// missing, fails, times out (10 s) or reads nothing.
+    #[cfg(target_os = "macos")]
+    pub fn live_text(png: &[u8]) -> Option<String> {
+        use std::io::Read;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let helper = Self::live_text_helper()?;
+        let tmp = std::env::temp_dir().join(format!(
+            "ks-livetext-{}-{}.png",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::write(&tmp, png).ok()?;
+        let child = std::process::Command::new(&helper)
+            .arg(&tmp)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        let out = child.ok().and_then(|mut child| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        let mut s = String::new();
+                        child.stdout.take()?.read_to_string(&mut s).ok()?;
+                        return status.success().then_some(s);
+                    }
+                    Ok(None) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(std::time::Duration::from_millis(15))
+                    }
+                    _ => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return None;
+                    }
+                }
+            }
+        });
+        let _ = std::fs::remove_file(&tmp);
+        out.filter(|s| !s.trim().is_empty())
+    }
+
+    /// The built `ks-livetext`: the installed app's copy, else the checkout's.
+    #[cfg(target_os = "macos")]
+    fn live_text_helper() -> Option<std::path::PathBuf> {
+        let paths = crate::app::paths::Paths::from_env();
+        [
+            std::path::Path::new(paths.asset_dir()).join("bin/ks-livetext"),
+            std::path::PathBuf::from(crate::app::paths::resolve_app_path("~/.config/bansho/bin/ks-livetext")),
+        ]
+        .into_iter()
+        .find(|p| p.is_file())
+    }
+
+    /// Which reader a Copy Text uses: `.accurate` when it is ready, else
+    /// (`auto` only) Live Text while it compiles, else `.fast`.
+    pub fn reader(accurate_now: bool, auto_accurate: bool) -> &'static str {
+        if accurate_now {
+            "accurate"
+        } else if auto_accurate {
+            "livetext"
+        } else {
+            "fast"
+        }
+    }
+
     /// Every QR / barcode payload in `img`, top to bottom (Vision's barcode
     /// request; empty when there is none or it fails).
     #[cfg(target_os = "macos")]
@@ -796,6 +869,14 @@ mod tests {
     fn tidy_maps_guillemets_to_angle_brackets() {
         assert_eq!(ShotOCR::tidy("if a \u{2039}= b { x \u{2039}\u{2039} 3 }"), "if a <= b { x << 3 }");
         assert_eq!(ShotOCR::tidy("Vec\u{2039}u8\u{203A} at /x/a. rs"), "Vec<u8> at /x/a.rs");
+    }
+
+    #[test]
+    fn reader_prefers_accurate_then_live_text_then_fast() {
+        assert_eq!(ShotOCR::reader(true, true), "accurate");
+        assert_eq!(ShotOCR::reader(true, false), "accurate", "text-accuracy = accurate");
+        assert_eq!(ShotOCR::reader(false, true), "livetext", "auto while the model compiles");
+        assert_eq!(ShotOCR::reader(false, false), "fast", "text-accuracy = fast");
     }
 
     #[test]

@@ -109,6 +109,8 @@ done
 for f in $RESOURCE_BIN; do cp -p "$ROOT/bin/$f" "$RES/bin/$f"; done
 # winwatch (Find Window PID): compiled here; winwatch.sh would otherwise build it inside the signed app
 swiftc -O "$ROOT/bin/winwatch.swift" -o "$RES/bin/winwatch"
+# ks-livetext (Copy Text's Live Text stand-in while Vision's accurate model compiles)
+swiftc -O "$ROOT/bin/ks-livetext.swift" -o "$RES/bin/ks-livetext"
 for f in $RESOURCE_FILES; do cp -p "$ROOT/$f" "$RES/$f"; done
 sed -i '' "s/^APP_VERSION=.*/APP_VERSION=\"$VERSION\"/" "$RES/install.conf"   # setup-home's marker
 for h in $HELPER_BINS; do cp -p "$CARGO_TARGET_DIR/release/$h" "$RES/helpers-bin/$h"; done
@@ -133,7 +135,7 @@ xattr -cr "$APP"
 OPTS=(--force --sign "$SIGN" --timestamp=none)
 case "$SIGN" in *"Developer ID Application"*) OPTS=(--force --sign "$SIGN" --timestamp --options runtime) ;; esac
 quiet() { "$@" 2> >(grep -v 'replacing existing signature' >&2); }   # cargo's linker signature
-for h in "$RES/helpers-bin/"* "$RES/bin/winwatch"; do quiet codesign "${OPTS[@]}" "$h"; done
+for h in "$RES/helpers-bin/"* "$RES/bin/winwatch" "$RES/bin/ks-livetext"; do quiet codesign "${OPTS[@]}" "$h"; done
 quiet codesign "${OPTS[@]}" --identifier "$BUNDLE_ID" --entitlements "$ROOT/entitlements.plist" "$APP"
 codesign --verify --deep --strict "$APP"
 if [ "$SIGN" = - ]; then SIGNED=ad-hoc; else SIGNED="stable local cert"; fi

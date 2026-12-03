@@ -34,7 +34,7 @@ uninstall:
 # .build/vm is kept: it holds the test VM's ssh key.
 clean:
 	@find .build -mindepth 1 -maxdepth 1 ! -name vm -exec rm -rf {} + 2>/dev/null || true
-	@rm -rf rust/target rust/*/target rust/.build README.html README.pdf bin/winwatch
+	@rm -rf rust/target rust/*/target rust/.build README.html README.pdf bin/winwatch bin/ks-livetext
 	@find . -path ./.git -prune -o \( -name __pycache__ -o -name .DS_Store \) -prune -exec rm -rf {} + 2>/dev/null || true
 	@[ -L bansho.app ] || rm -rf bansho.app
 	@echo "clean: build output and workspace junk removed (installed app untouched)"

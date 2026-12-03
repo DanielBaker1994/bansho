@@ -392,7 +392,9 @@ Copy Text reads on a worker thread (`ScreenshotController::read_in_background`, 
 path for Hyper+X, Recents and Files); socket replies wait for it (`ocr_pending`).
 `text-accuracy = auto`: the quick agent compiles Vision's accurate model once per bundle id
 + macOS build (~45 s, `~/Library/Caches/dev.danielbaker.bansho/com.apple.e5rt.e5bundlecache`,
-our marker `bansho-ocr-accurate`); then every process loads it in ~150 ms.
+our marker `bansho-ocr-accurate`); then every process loads it in ~150 ms. Until then Copy Text reads with
+Live Text (`bin/ks-livetext.swift`, VisionKit is Swift-only; built into `Resources/bin` by
+`build-app.sh`), and `.fast` only if that fails. `lastOutput.engine` says which read it.
 **Hyper+S / Hyper+X live in the quick agent** (below), not in the main
 daemon; the main daemon keeps `show` / `do:` / `screenshot` on its own socket
 for in-window use and tests. The rules in this paragraph apply to both.

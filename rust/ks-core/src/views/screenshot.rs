@@ -11377,6 +11377,7 @@ impl ScreenshotController {
             "chars": chars,
             "codes": read.codes,
             "accurate": read.accurate,
+            "engine": read.engine,
             "text": crate::engines::screenshot_text::ShotOCR::truncate(&text, 4000),
             "ms": ms.max(0),
         });
@@ -12062,8 +12063,10 @@ pub struct ReadText {
     pub text: String,
     /// How many barcodes the text came from (0 = OCR).
     pub codes: usize,
-    /// Read with Vision's `.accurate` level (else `.fast`).
+    /// Read with Vision's `.accurate` level.
     pub accurate: bool,
+    /// Who read it: `accurate`, `livetext`, `fast` or `barcode` (`""` = nothing ran).
+    pub engine: &'static str,
 }
 
 /// THE Copy Text read, shared by Hyper+X, Recents ▸ Copy Text and Files ▸
@@ -12083,20 +12086,26 @@ fn ocr_text(img: &ShotImage, ocr: &ShotOCRConfigModel) -> ReadText {
         if ocr.barcodes {
             let codes = crate::engines::screenshot_text::ShotOCR::barcodes(&image);
             if !codes.is_empty() {
-                return ReadText { text: codes.join("\n"), codes: codes.len(), accurate: false };
+                return ReadText { text: codes.join("\n"), codes: codes.len(), accurate: false, engine: "barcode" };
             }
         }
-        let cfg = crate::engines::screenshot_text::ShotOCRConfig {
+        use crate::engines::screenshot_text::{ShotOCR, ShotOCRConfig};
+        let accurate = ShotOCR::use_accurate(ocr.accurate, ocr.auto_accurate);
+        // `auto` while the accurate model compiles: Live Text, else fast.
+        if ShotOCR::reader(accurate, ocr.auto_accurate) == "livetext" {
+            if let Some(t) = ShotOCR::live_text(png) {
+                return ReadText { text: ShotOCR::tidy(t.trim()), codes: 0, accurate: false, engine: "livetext" };
+            }
+        }
+        let cfg = ShotOCRConfig {
             languages: ocr.languages.clone(),
             correction: ocr.correction,
-            accurate: crate::engines::screenshot_text::ShotOCR::use_accurate(ocr.accurate, ocr.auto_accurate),
+            accurate,
             auto_accurate: false,
         };
-        let lines = crate::engines::screenshot_text::ShotOCR::recognize_text(&image, &cfg);
-        let text = crate::engines::screenshot_text::ShotOCR::tidy(
-            &crate::engines::screenshot_text::ShotOCR::join_columns(&lines, ocr.column_gap),
-        );
-        ReadText { text, codes: 0, accurate: cfg.accurate }
+        let lines = ShotOCR::recognize_text(&image, &cfg);
+        let text = ShotOCR::tidy(&ShotOCR::join_columns(&lines, ocr.column_gap));
+        ReadText { text, codes: 0, accurate, engine: if accurate { "accurate" } else { "fast" } }
     }
     #[cfg(not(target_os = "macos"))]
     {
