@@ -1157,6 +1157,10 @@ impl SwitcherController {
             "screenshot" => {
                 let _ = self.do_host_action("screenshot:show");
             }
+            // The overlay on its Recent stop (the quick agent runs the same code).
+            "screenshot-recents" => {
+                let _ = self.do_host_action("screenshot:show-recents");
+            }
             "jira-config" => {
                 self.show_jira_tab(crate::views::jira_view::JiraSurface::Config)
             }
@@ -11620,6 +11624,7 @@ label = \"Assistant\"
         // `no Rust handler yet` fallback log.
         let c = controller();
         c.run_palette_command("screenshot");
+        c.run_palette_command("screenshot-recents");
         assert!(
             !c.logs().iter().any(|l| l.contains("no Rust handler")),
             "palette 'screenshot' must dispatch"

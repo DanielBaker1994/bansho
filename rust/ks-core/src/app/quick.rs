@@ -99,6 +99,9 @@ pub enum PickRoute {
     Tool(&'static str),
     FindWindow,
     Screenshot,
+    /// Palette ▸ Screenshot Recents: the Hyper+X overlay opened on its
+    /// Recent stop (`screenshot --recents`), the same grid as Tab / ⌘R.
+    ScreenshotRecents,
     /// Palette ▸ Pane Shot: the focused terminal pane as a picture.
     PaneShot,
     /// Forward this launch message to the main daemon.
@@ -117,6 +120,7 @@ pub fn route_command(id: &str) -> PickRoute {
         "permissions" => PickRoute::Tool("permissions"),
         "find-window" => PickRoute::FindWindow,
         "screenshot" => PickRoute::Screenshot,
+        "screenshot-recents" => PickRoute::ScreenshotRecents,
         "pane-shot" => PickRoute::PaneShot,
         other => PickRoute::Forward(forward_message(other)),
     }
@@ -909,6 +913,7 @@ mod appkit {
                         );
                     }
                     PickRoute::Screenshot => self.screenshot(Vec::new(), None),
+                    PickRoute::ScreenshotRecents => self.screenshot(vec!["--recents".to_string()], None),
                     PickRoute::PaneShot => self.pane_shot(Vec::new(), None),
                     PickRoute::Forward(msg) => self.forward(&msg),
                 },
@@ -2134,6 +2139,8 @@ mod tests {
         assert_eq!(route_command("prettyprint"), PickRoute::Tool("prettyprint"));
         assert_eq!(route_command("find-window"), PickRoute::FindWindow);
         assert_eq!(route_command("screenshot"), PickRoute::Screenshot);
+        assert_eq!(route_command("screenshot-recents"), PickRoute::ScreenshotRecents, "runs in the agent");
+        assert!(!pick_keeps_app("screenshot-recents"));
         assert_eq!(route_command("pane-shot"), PickRoute::PaneShot, "runs in the agent");
         // Everything else is the main app's.
         assert_eq!(route_command("window"), PickRoute::Forward("window".into()));
@@ -2209,6 +2216,17 @@ label = "AI"
                 ("find-window".to_string(), "Find Window PID".to_string()),
             ]
         );
+    }
+
+    /// The shipped config lists Hyper+S ▸ Screenshot Recents, routed to the agent.
+    #[test]
+    fn shipped_palette_lists_screenshot_recents() {
+        let rows = palette_rows(include_str!("../../../../commands.toml"));
+        assert!(
+            rows.contains(&("screenshot-recents".to_string(), "Screenshot Recents".to_string())),
+            "{rows:?}"
+        );
+        assert_eq!(route_command("screenshot-recents"), PickRoute::ScreenshotRecents);
     }
 
     #[test]

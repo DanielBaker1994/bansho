@@ -29,7 +29,7 @@ switcher-name = "bansho"
 
 palette-first = "paths, filefast, text-table, prettyprint"
 # The Hyper+S palette: these commands, in this order. Empty = every in-palette command.
-palette = "paths, filefast, text-table, prettyprint, find-window"
+palette = "paths, filefast, text-table, prettyprint, screenshot-recents, find-window"
 # System-wide hotkeys the quick agent registers itself (no window manager or
 # shell in the path). hyper = cmd+ctrl+opt+shift; e.g. "hyper+s", "cmd+shift+f5".
 # Empty = that hotkey off. Read at agent start (`bansho quick-quit` applies a change).
@@ -265,6 +265,14 @@ help-select-all = "Select the whole screen"
 help-delete = "Delete the selected drawing"
 help-text = "Drag over text to copy it"
 help-text-mode = "Back to screenshot mode"
+
+[screenshot-recents]
+# Hyper+S ▸ the Hyper+X overlay opened on its Recent stop: the same recents
+# grid as Tab-ing there or Cmd+R (same keys, mouse, right-click menu).
+enabled = true
+type = "shell"
+label = "Screenshot Recents"
+icon = "camera"
 
 [pane-shot]
 # The focused herdr terminal pane as a picture (its scrollback, not just what

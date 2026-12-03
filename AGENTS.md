@@ -401,7 +401,10 @@ focus back on cancel / popup picks (`palette_hand_back`, `pick_keeps_app`).
 **Permissions panel** (`ToolKind::Permissions`, `platform/permissions.rs`, `[permissions]` in commands.toml, opened ONLY from the status-item menu ▸ Permissions… (owner: buried, never in a palette; `in-palette = false`): live ON/OFF for Full Disk Access / Screen Recording / Accessibility, a where-to-find-it hint, one button per System Settings pane + Reveal app. A tool panel, so the quick agent and the main app share it.
 The Hyper+S palette is **one list** of the `[app] palette` commands
 (`hyper_palette`; shipped: Find Recent Files, Create File, Text to Table, Pretty
-Print, Find Window). Ctrl+B W's `/` commands keep the full `in-palette` list.
+Print, Screenshot Recents, Find Window). Screenshot Recents (`[screenshot-recents]`) is the Hyper+X
+overlay started with `--recents` (main app: `screenshot:show-recents`): the session starts on the
+Recent stop and `ScreenshotController::open_requested_recent` — the one opener Tab / ⌘R / the pill
+also use — opens the same grid. Never build a second grid. Ctrl+B W's `/` commands keep the full `in-palette` list.
 
 ### Quick agent (Hyper+S / Hyper+X)
 

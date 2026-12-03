@@ -1782,6 +1782,8 @@ pub struct ShotArgs {
     pub raw: bool,
     pub print_geometry: bool,
     pub screen_number: Option<i64>,
+    /// `--recents`: open on the Recent stop (the recents grid), as if Tab-ed there.
+    pub recents: bool,
 }
 
 impl Default for ShotArgs {
@@ -1798,6 +1800,7 @@ impl Default for ShotArgs {
             raw: false,
             print_geometry: false,
             screen_number: None,
+            recents: false,
         }
     }
 }
@@ -1918,6 +1921,7 @@ impl ShotArgs {
                 "--last-region" => a.last_region = true,
                 "-s" | "--accept-on-select" => a.accept_on_select = true,
                 "--pin" => a.pin = true,
+                "--recents" => a.recents = true,
                 "-r" | "--raw" => a.raw = true,
                 "-g" | "--print-geometry" => a.print_geometry = true,
                 "-n" | "--number" => {

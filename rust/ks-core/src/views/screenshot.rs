@@ -9640,12 +9640,7 @@ fn pump_after_mouse() {
             c.complete_finished_session();
             return;
         }
-        if c.session.as_ref().is_some_and(|s| s.recent_requested) {
-            if let Some(s) = c.session.as_mut() {
-                s.recent_requested = false;
-            }
-            c.toggle_recent();
-        }
+        c.open_requested_recent();
         c.redraw_overlays();
     });
 }
@@ -9696,12 +9691,7 @@ fn monitor_key_down(
             if let Some(s) = c.session.as_mut() {
                 s.cycle_stop(k.shift);
             }
-            if c.session.as_ref().is_some_and(|s| s.recent_requested) {
-                if let Some(s) = c.session.as_mut() {
-                    s.recent_requested = false;
-                }
-                c.toggle_recent();
-            }
+            c.open_requested_recent();
             c.redraw_overlays();
             return std::ptr::null_mut();
         }
@@ -9722,11 +9712,7 @@ fn monitor_key_down(
                 return std::ptr::null_mut();
             }
             // ⌘R (`pressed(.recent)` → `onRecent`): the recent-screenshots grid.
-            if c.session.as_ref().is_some_and(|s| s.recent_requested) {
-                if let Some(s) = c.session.as_mut() {
-                    s.recent_requested = false;
-                }
-                c.toggle_recent();
+            if c.open_requested_recent() {
                 // Keep the pill's stop highlight in step with the grid.
                 c.redraw_overlays();
                 return std::ptr::null_mut();
@@ -10426,7 +10412,10 @@ impl ScreenshotController {
                         set_session_images(&mut s, &images);
                         self.session = Some(s);
                         #[cfg(target_os = "macos")]
-                        self.present_overlay();
+                        {
+                            self.present_overlay();
+                            self.open_requested_recent();
+                        }
                         let line = format!(
                             "screenshot: capture {} ms, {} ms to overlay (overlay built in {} ms)",
                             capture_ms,
@@ -10488,6 +10477,11 @@ impl ScreenshotController {
         if let Some((rect, idx)) = initial_region(args, &s) {
             s.test_select(rect, Some(idx));
         }
+        // `--recents` (Hyper+S ▸ Screenshot Recents): start on the Recent
+        // stop, exactly as Tab-ing there does.
+        if args.recents {
+            s.goto_stop(2);
+        }
         s
     }
 
@@ -10506,6 +10500,7 @@ impl ScreenshotController {
         self.capture_gen = self.capture_gen.wrapping_add(1);
         let gen = self.capture_gen;
         self.present_overlay();
+        self.open_requested_recent();
         let shown_ms = t0.elapsed().as_millis();
         let screens = self.screens.clone();
         let weak = self.self_ref.clone();
@@ -10804,6 +10799,22 @@ impl ScreenshotController {
             self.install_key_monitor();
         }
         self.pins.len() - 1
+    }
+
+    /// The one way the recents grid opens from a session: Tab to the Recent
+    /// stop, ⌘R, the pill click, and `--recents` (Hyper+S ▸ Screenshot
+    /// Recents) all set `recent_requested`; this toggles the grid. `true` when
+    /// there was a request.
+    #[cfg(target_os = "macos")]
+    pub fn open_requested_recent(&mut self) -> bool {
+        if !self.session.as_ref().is_some_and(|s| s.recent_requested) {
+            return false;
+        }
+        if let Some(s) = self.session.as_mut() {
+            s.recent_requested = false;
+        }
+        self.toggle_recent();
+        true
     }
 
     /// `showRecentScreenshots(_:)`: toggle the recent-screenshots grid over
@@ -11531,11 +11542,12 @@ impl ScreenshotController {
             None => (action, ""),
         };
         match verb {
-            "show" | "show-text" => {
+            "show" | "show-text" | "show-recents" => {
                 let mut a = ShotArgs::default();
                 if verb == "show-text" {
                     a.mode = ShotMode::Text;
                 }
+                a.recents = verb == "show-recents";
                 a.delay_ms = arg.parse().unwrap_or(0);
                 self.trigger(&a)
             }
@@ -13595,6 +13607,29 @@ mod tests {
         assert_eq!(editor_menu_title(&c.merge, 3), "Merge 3 Photos in Screenshot Editor");
         e.insert("editor-merge-menu-title".to_string(), "Stack {}".to_string());
         assert_eq!(editor_menu_title(&ScreenshotConfig::from_entries(&e).merge, 2), "Stack 2");
+    }
+
+    /// Hyper+S ▸ Screenshot Recents (`--recents`) and Tab-ing to the third
+    /// stop leave the session in the same state: `recent_requested`, which
+    /// `open_requested_recent` (the one opener, both paths) turns into the grid.
+    #[test]
+    fn recents_arg_requests_the_same_grid_as_tab() {
+        let a = ShotArgs::parse(&["--recents"]).unwrap();
+        assert!(a.recents && a.is_overlay());
+        let c = ScreenshotController::new();
+        let cfg = ScreenshotConfig { start_text: false, ..ScreenshotConfig::default() };
+        let from_palette = c.new_overlay_session(&a, &cfg);
+        let mut by_tab = c.new_overlay_session(&ShotArgs::default(), &cfg);
+        assert!(!by_tab.recent_requested);
+        by_tab.cycle_stop(false);
+        assert!(by_tab.recent_requested, "Tab from Screenshot reaches Recent");
+        assert_eq!(from_palette.recent_requested, by_tab.recent_requested);
+        assert_eq!(from_palette.text_mode, by_tab.text_mode);
+        assert!(by_tab.selection.is_none() && from_palette.selection.is_none());
+        // Starting in Copy Text mode (the shipped default) also lands on Recent.
+        let text_first = ScreenshotConfig { start_text: true, ..ScreenshotConfig::default() };
+        assert!(c.new_overlay_session(&a, &text_first).recent_requested);
+        assert!(!c.new_overlay_session(&ShotArgs::default(), &text_first).recent_requested);
     }
 
     #[test]
