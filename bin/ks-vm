@@ -257,8 +257,8 @@ cmd_quick() {
     cmd_up
     build_vm_app
     sync_in
-    # Repo mode (commands.toml + bin/ beside the bundle), like the owner's checkout.
-    # ~/.config/bansho -> the checkout, as on the owner's Mac: the agent's
+    # Repo mode (commands.toml + bin/ beside the bundle): ~/.config/bansho -> the checkout
+    # (the owner now runs app mode with the repo at ~/src/bansho). The agent's
     # pure config read (config::commands_conf_path) looks there.
     gssh "pkill -f 'MacOS/bansho' ; rm -rf $G_REPO/bansho.app && cp -R $G_REPO/.build/vm-app/bansho.app $G_REPO/bansho.app
           mkdir -p ~/.config && ln -sfn $G_REPO ~/.config/bansho"

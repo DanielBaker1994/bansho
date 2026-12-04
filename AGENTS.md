@@ -58,7 +58,7 @@ in Nov 2026 by owner decision.
    `<leader>mds` style, `<leader>mdi` snippets). The socket keeps its old name `ws-notes.sock`.)
 3. **Config over code.** User-facing strings, sizes, and paths live in
    `commands.toml`; prefer a config change over a hard-coded one.
-4. **Git only in this repo** (`/Users/danielbaker/.config/bansho`).
+4. **Git only in this repo** (`/Users/danielbaker/src/bansho`).
    Never stage/commit/change `.git` in a `.bak` copy, backup, or duplicate.
    Verify with `git rev-parse --show-toplevel` before git commands.
 5. **Transient overlays own the keyboard.** Popovers/pickers take key focus on
@@ -218,7 +218,8 @@ macOS only. Linux and Windows support was dropped in Nov 2026 by owner decision
 
 ## Repo layout / code map
 
-`~/.config/bansho` **is** this git checkout in repo mode. Repo mode
+The checkout lives at `~/src/bansho` (every repo is `~/src/<repo>`, 2026-12-03); `~/.config/bansho`
+is the installed app's home (`setup-home.sh app`, `mode=app`) on every Mac, this one included. Repo mode
 (`Paths::is_repo_build`: `commands.toml` + `bin/build-app.sh` beside the
 bundle) reads/writes config and assets here; otherwise `$WS_HOME` or
 `~/.config/bansho`, assets from `Contents/Resources`. `.build/`,
@@ -569,8 +570,8 @@ A change made in the app (`save_config_values_with`, `ws-settings set`) to a GEN
 also written to the override, so it survives the next install. `bin/build-app.sh` rewrites
 only machine-specific defaults (save-path, Jira off, vim-bin); app settings ship as in the repo.
 **One personal config folder** (`configDir` in `pylib/paths.json`, or
-`$WS_CONFIG_DIR`; default `~/.config/bansho-local`, a sibling of the repo,
-which *is* `~/.config/bansho`). It holds everything machine-local:
+`$WS_CONFIG_DIR`; default `~/.config/bansho-local`, next to the app home
+`~/.config/bansho`). It holds everything machine-local:
 `commands.toml` (override), `files-favorites.json` (Files pins),
 `jira/config.json` + `jira/team.json` (token, chmod 600), `confluence/config.json`.
 Python resolves it in `jira_paths.CONFIG_DIR`; Rust in `config::config_dir()`

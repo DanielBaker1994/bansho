@@ -18,15 +18,15 @@
     "servers": {
       "bansho": {
         "type": "local",
-        "command": ["/Users/danielbaker/.config/bansho/bin/ks-mcp"],
+        "command": ["/Users/danielbaker/src/bansho/bin/ks-mcp"],
         "environment": { "KS_MCP_READ_ONLY": "1" },
         "disabled": false
       },
       "bansho-sandbox": {
         "type": "local",
-        "command": ["/Users/danielbaker/.config/bansho/bin/ks-mcp"],
+        "command": ["/Users/danielbaker/src/bansho/bin/ks-mcp"],
         "environment": {
-          "KS_SOCKET": "/Users/danielbaker/.config/bansho/.build/mcp-sandbox/tmp/ws-notes.sock"
+          "KS_SOCKET": "/Users/danielbaker/src/bansho/.build/mcp-sandbox/tmp/ws-notes.sock"
         },
         "disabled": true
       }

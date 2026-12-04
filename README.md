@@ -60,7 +60,7 @@ Re-run it after every `git pull`: it is idempotent and is also the update comman
 (the app in /Applications is a built copy; pulling alone never changes it).
 Uninstall: `make uninstall`.
 
-No checkout yet? `git clone https://github.com/DanielBaker1994/dotfileApp.git ~/.config/bansho && make -C ~/.config/bansho install`.
+No checkout yet? `git clone https://github.com/DanielBaker1994/dotfileApp.git ~/src/bansho && make -C ~/src/bansho install`.
 
 Repo: `https://github.com/DanielBaker1994/dotfileApp.git`
 
