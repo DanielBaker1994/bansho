@@ -5,8 +5,8 @@
   "teamJson": "{configDir}/jira/team.json",
   "legacyConfig": "{configDir}/jira/config",
   "confluenceConfig": "{configDir}/confluence/config.json",
-  "cacheDir": "~/.cache/jira",
-  "outDir": "~/.cache/bansho/jira_json",
+  "cacheDir": "~/Library/Caches/bansho/jira",
+  "outDir": "~/Library/Caches/bansho/jira_json",
   "cache": {
     "issues": "jiras.json",
     "status": "status.json",

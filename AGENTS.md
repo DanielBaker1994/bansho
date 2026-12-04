@@ -487,7 +487,7 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   `editor-merge-menu-title`. Same gate: "Copy as Markdown" copies `![](/abs/path)` per picture
   (spaces → `%20`, one per line; nvim `<leader>pi`'s format, no copy into assets)
   (`screenshot::copy_markdown_menu_entry`; `markdown-menu-title`, `markdown-toast`).
-- **Shared state**: `~/.cache/bansho/paths.json` has two writers (main
+- **Shared state**: `~/Library/Caches/bansho/paths.json` has two writers (main
   `PathShelf` via Python `shelf.save`, agent via `path_shelf::pure_add`); both
   write tmp + rename, and the main shelf reloads when the file's mtime moved
   (`PathShelf::refresh_from_disk`). The agent runs its own Recent engine
@@ -542,7 +542,7 @@ Handle-based engines (`fileops.*`, `ignore.*`) keep
 state in the worker. The Python CLIs are spawned by `app/process_run.rs`.
 `engines/config_text.rs` uses the helper (`config.decode`,
 `config.section_entries`, `config.line`, `config.setting`, …) and caches
-decodes as `~/.cache/bansho/config-<hash>.json`.
+decodes as `~/Library/Caches/bansho/config-<hash>.json`.
 
 **jsonmgr** (`pylib/jsonmgr.py`) is the one manager for shipped JSON homes:
 never bare `json.load` a shipped home — use `jsonmgr.load("<repo-relative path

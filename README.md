@@ -84,7 +84,7 @@ Repo: `https://github.com/DanielBaker1994/bansho.git`
 | `~/external/bansho/` | **your settings**: `commands.toml` (override), `files-favorites.json`, `jira/config.json` + `team.json` (token, chmod 600), `confluence/config.json` (`pylib/paths.json` `configDir`) |
 | `~/.config/bansho/` | the app's home, rebuilt on install: generated `commands.toml`, `rules/`, `config/`, links into the app |
 | `~/Library/Logs/bansho/YYYY_MM_DD/*.log` | logs, 7 days kept (`~/.dotfiles/setup.sh logs bansho`; repo mode: the checkout's `logs/`) |
-| `~/.cache/bansho/`, `~/.cache/jira/` | caches, safe to delete (`config-*.json`: newest 48 kept) |
+| `~/Library/Caches/bansho/`, `~/Library/Caches/bansho/jira/` | caches, safe to delete (`config-*.json`: newest 48 kept) |
 | `~/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist` | login item: the quick agent (Hyper+S / Hyper+X) |
 | `~/Library/LaunchAgents/com.jira.poll.plist` | the Jira poller, when Jira is enabled |
 | `$TMPDIR/ks-quick.sock`, `/tmp/ws-notes.sock` | sockets while running |
@@ -150,9 +150,9 @@ read-only, the sandbox entry is disabled until wanted.
 | On/off switch | `commands.toml [jira] enabled` (menu **Enable Jira** / **Disable Jira**; `poll-when-disabled = true` keeps the poller running while disabled; or `bin/bansho.sh jira-poll on\|off\|toggle\|setup`) |
 | Credentials + **poll jobs** (schedules) | `~/external/bansho/jira/config.json` → `endpoints` (chmod 600; edited by the **Jira Config** window) |
 | Team schema (custom fields, JQL templates, …) | `~/external/bansho/jira/team.json` (optional; example `jira/team.example.json`) |
-| Live state (last/next run, errors, lock) | `~/.cache/jira/status.json` · `jira/jira_status.py` · `jira-doctor.sh` |
+| Live state (last/next run, errors, lock) | `~/Library/Caches/bansho/jira/status.json` · `jira/jira_status.py` · `jira-doctor.sh` |
 | Logs (poll summary, debug, every HTTP request) | `logs/YYYY_MM_DD/jira-{poll,debug}.log` · `logs/YYYY_MM_DD/jira-curl.log` (chmod 600 — contains the basic-auth token) · `bin/ws-logs` |
-| Window data | `~/.cache/bansho/jira_json/<endpoint file>.json` |
+| Window data | `~/Library/Caches/bansho/jira_json/<endpoint file>.json` |
 
 ### Where the poll jobs (and their JSON files) come from
 
@@ -162,7 +162,7 @@ every poll job is one entry of `endpoints` in `~/external/bansho/jira/config.jso
 ```jsonc
 {
   "site": "https://you.atlassian.net", "email": "…", "token": "…",
-  "outDir": "~/.cache/bansho/jira_json",
+  "outDir": "~/Library/Caches/bansho/jira_json",
   "endpoints": [
     {"name": "all",      "type": "issues",   "projects": "*",     "window": "10m", "file": "all.json"},
     {"name": "KAN",      "type": "issues",   "projects": ["KAN"], "window": "30m", "file": "KAN.json"},

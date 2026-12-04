@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """jira_status.py - the machine-readable state of the jira poller.
 
-~/.cache/jira/status.json is rewritten atomically (temp + rename) at the end
+~/Library/Caches/bansho/jira/status.json is rewritten atomically (temp + rename) at the end
 of EVERY jira_poll.py invocation - even a no-op "nothing is due" tick - so the
 menu bar, jira-doctor and a human with `cat` all see the same truth:
 

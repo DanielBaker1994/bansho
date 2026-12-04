@@ -7,7 +7,7 @@
 
 Config = `[notifications]` in commands.toml (read with jira_config.read_section,
 same line rules as the app). Per source NAME in `sources`: NAME-enabled,
-NAME-app (bundle id), NAME-tag. State: ~/.cache/notifications/state.json, log
+NAME-app (bundle id), NAME-tag. State: ~/Library/Caches/bansho/notifications/state.json, log
 logs/YYYY_MM_DD/notifications-poll.log.
 --json prints {"sources": [{name, app, tag, count, mentions, warn}]}: only the
 sources with something to show unless hide-when-zero = false.
@@ -30,7 +30,7 @@ sys.path.insert(0, HERE)
 import jira_config  # noqa: E402
 import jsonmgr  # noqa: E402
 
-CACHE = os.environ.get("NOTIFY_CACHE_DIR") or os.path.expanduser("~/.cache/notifications")
+CACHE = os.environ.get("NOTIFY_CACHE_DIR") or os.path.expanduser("~/Library/Caches/bansho/notifications")
 STATE = os.path.join(CACHE, "state.json")
 LOCK = os.path.join(CACHE, "poll.lock")
 

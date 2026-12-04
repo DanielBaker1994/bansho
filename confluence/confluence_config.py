@@ -40,7 +40,7 @@ import jira_paths  # noqa: E402  (configDir lives in pylib/paths.json)
 
 HOME = os.path.expanduser("~")
 DEFAULT_CONFIG = jira_paths.CONFLUENCE_CONFIG
-CACHE_DIR = os.environ.get("CONFLUENCE_CACHE_DIR") or os.path.join(HOME, ".cache/confluence")
+CACHE_DIR = os.environ.get("CONFLUENCE_CACHE_DIR") or os.path.join(HOME, "Library/Caches/bansho/confluence")
 COMMANDS_CONF = os.environ.get("WS_COMMANDS_CONF") or os.path.join(WS_ROOT, "commands.toml")
 
 # ---------------------------------------------------------------- defaults

@@ -1633,7 +1633,7 @@ impl Default for ShotHistory {
     fn default() -> Self {
         let home = std::env::var("HOME").unwrap_or_default();
         ShotHistory {
-            dir: format!("{home}/.cache/bansho/screenshots"),
+            dir: format!("{home}/Library/Caches/bansho/screenshots"),
         }
     }
 }
@@ -1747,7 +1747,7 @@ fn now_stamp() -> String {
 pub const PIN_MARGIN: f64 = 6.0;
 
 /// `[screenshot] history-dir` default: the Recents folder.
-pub const DEFAULT_HISTORY_DIR: &str = "~/.cache/bansho/screenshots";
+pub const DEFAULT_HISTORY_DIR: &str = "~/Library/Caches/bansho/screenshots";
 
 /// The folder Hyper+X captures are kept in (`[screenshot] history-dir`),
 /// absolute. What the Files sidebar's "Screenshots" pin opens.
@@ -9951,8 +9951,8 @@ impl ScreenshotController {
         };
         ScreenshotController {
             config: ScreenshotConfig::default(),
-            state_path: format!("{home}/.cache/bansho/screenshot-state.json"),
-            history: ShotHistory::new(format!("{home}/.cache/bansho/screenshots")),
+            state_path: format!("{home}/Library/Caches/bansho/screenshot-state.json"),
+            history: ShotHistory::new(format!("{home}/Library/Caches/bansho/screenshots")),
             screens: Vec::new(),
             session: None,
             pins: Vec::new(),

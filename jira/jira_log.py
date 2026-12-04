@@ -9,7 +9,7 @@ debug.log  logs/YYYY_MM_DD/jira-debug.log (python `logging`, date-based rolling)
            after ...` + the traceback on error. poll.log stays the short
            summary; everything said there is here too.
 
-raw/       ~/.cache/jira/raw/<run>-<label>/ (0700): EVERY response exactly as
+raw/       ~/Library/Caches/bansho/jira/raw/<run>-<label>/ (0700): EVERY response exactly as
            received, before any parsing - including 401 / 5xx bodies:
              NNNN-<endpoint>-<code>.json|.body   the body (.body = not JSON,
                                                  e.g. an SSO login page)
@@ -83,7 +83,7 @@ class _Formatter(logging.Formatter):
 
 def setup(label: str, argv: list | None = None, cfg=None, cache_dir: str | None = None) -> str:
     """Open jira-debug.log (+ the raw store) for this process. Idempotent.
-    cache_dir: another product's cache (confluence/) instead of ~/.cache/jira."""
+    cache_dir: another product's cache (confluence/) instead of ~/Library/Caches/bansho/jira."""
     global RUN_ID, RAW, RAW_DIR, DEBUG_LOG
     if RUN_ID:
         return RUN_ID

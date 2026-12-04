@@ -59,8 +59,8 @@ Output:
                             project (or just -p PROJECT):
                             [{project,name,released,releaseDate,description}]
   -verbose, --verbose       append the raw curl endpoint reference to
-                            ~/.cache/jira/api_dump.txt and a timestamped request
-                            trace to ~/.cache/jira/api_trace.txt ($JIRA_CACHE_DIR)
+                            ~/Library/Caches/bansho/jira/api_dump.txt and a timestamped request
+                            trace to ~/Library/Caches/bansho/jira/api_trace.txt ($JIRA_CACHE_DIR)
   --debug                   print the JQL and request URLs
   --no-auth-check           skip the /myself login verification at startup
 
@@ -68,8 +68,8 @@ Sync (load recent changes into the local cache):
   --sync WINDOW     load issues updated within WINDOW, merge into cache
                     WINDOW: 30m | 2h | 7d | 1w | YYYY-MM-DD | full
                             (datetime windows are in the site's local time)
-                    cache:  ~/.cache/jira/jiras.json (keyed by issue key)
-                    snapshots: ~/.cache/jira/dumps/YYYY_MM_DD[_N].json
+                    cache:  ~/Library/Caches/bansho/jira/jiras.json (keyed by issue key)
+                    snapshots: ~/Library/Caches/bansho/jira/dumps/YYYY_MM_DD[_N].json
 
 Every HTTP request is appended to logs/YYYY_MM_DD/jira-curl.log (chmod 600) as a
 literal, copy-pasteable curl command line with its timestamp + HTTP code.
@@ -529,7 +529,7 @@ def retry_after_seconds(v: str):
 def log_curl(argv: list, code) -> None:
     """Append one copy-pasteable line: `<time> <code>  curl ...`. The file
     holds the real token (that's what makes it re-runnable), so it is kept
-    chmod 600 inside ~/.cache/jira."""
+    chmod 600 inside ~/Library/Caches/bansho/jira."""
     try:
         os.makedirs(os.path.dirname(CURL_LOG), exist_ok=True)
         if os.path.exists(CURL_LOG) and os.path.getsize(CURL_LOG) > CURL_LOG_MAX:

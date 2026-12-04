@@ -138,7 +138,7 @@ cmd_app() {
         printf 'mode=app\napp=%s\nversion=%s\n' "$app" "$APP_VERSION"
         printf '%s\n' "$SEEDS" | grep '^seed '
     } > "$MARK.tmp" && mv "$MARK.tmp" "$MARK"
-    mkdir -p "$HOME/.cache/$APP_NAME"
+    mkdir -p "$HOME/Library/Caches/$APP_NAME"
     report_overrides
     say "result=ok"
 }
@@ -161,10 +161,10 @@ cmd_stack() {
         export WS_LINK_ROOT="$WS_HOME"
         res="$ROOT"
         if [ -d "$res/helpers-bin" ]; then
-            mkdir -p "$HOME/.cache/bansho/helpers"
+            mkdir -p "$HOME/Library/Caches/bansho/helpers"
             for f in "$res/helpers-bin/"*; do
-                cp -p "$f" "$HOME/.cache/bansho/helpers/" \
-                    && touch "$HOME/.cache/bansho/helpers/$(basename "$f")"
+                cp -p "$f" "$HOME/Library/Caches/bansho/helpers/" \
+                    && touch "$HOME/Library/Caches/bansho/helpers/$(basename "$f")"
             done
         fi
         ;;

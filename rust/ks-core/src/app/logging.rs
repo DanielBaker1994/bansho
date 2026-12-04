@@ -75,11 +75,35 @@ fn prune_old_days(root: &std::path::Path) {
     }
 }
 
-/// `wsLog(_:)`: write to stderr and to `logs/YYYY_MM_DD/daemon.log`.
+/// `wsLog(_:)`: write to stderr (`ws: msg`) and to `logs/YYYY_MM_DD/daemon.log` as
+/// `2026-12-03T21:14:02 INFO daemon: msg` (~/.dotfiles/CONVENTIONS.md).
 pub fn ws_log(msg: &str) {
-    let line = format!("ws: {msg}");
-    eprintln!("{line}");
-    append_to_file(&line);
+    eprintln!("ws: {msg}");
+    let stamp = local_stamp();
+    for line in msg.lines() {
+        append_to_file(&format!("{stamp} INFO daemon: {line}"));
+    }
+}
+
+/// Local time as `YYYY-MM-DDTHH:MM:SS` (libc, no `date` fork).
+fn local_stamp() -> String {
+    let mut t: libc::time_t = 0;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::time(&mut t);
+        if libc::localtime_r(&t, &mut tm).is_null() {
+            return "0000-00-00T00:00:00".to_string();
+        }
+    }
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        tm.tm_year + 1900,
+        tm.tm_mon + 1,
+        tm.tm_mday,
+        tm.tm_hour,
+        tm.tm_min,
+        tm.tm_sec
+    )
 }
 
 /// The last socket request's receive time (`hotkey: … recv->shown` latency).
@@ -126,7 +150,8 @@ pub fn install_panic_hook() {
             .unwrap_or(0);
         let bt = std::backtrace::Backtrace::force_capture();
         append_to_file(&format!(
-            "ws: PANIC (unix time {secs}, pid {}, thread '{name}'): {info}\n{bt}",
+            "{} ERROR daemon: PANIC (unix time {secs}, pid {}, thread '{name}'): {info}\n{bt}",
+            local_stamp(),
             std::process::id()
         ));
         default_hook(info);

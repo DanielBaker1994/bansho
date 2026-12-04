@@ -147,7 +147,7 @@ def app_binary() -> str:
 
 
 def cache_dir() -> str:
-    d = expand(os.environ.get("WS_SETTINGS_CACHE") or "~/.cache/bansho")
+    d = expand(os.environ.get("WS_SETTINGS_CACHE") or "~/Library/Caches/bansho")
     os.makedirs(d, exist_ok=True)
     return d
 

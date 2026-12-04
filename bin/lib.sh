@@ -84,7 +84,7 @@ ws_cmd_fake() {
 }
 
 ws_fake_jira_site() {
-    local PORT="${FAKE_JIRA_PORT:-8766}" RUN_DIR="$HOME/.cache/jira"
+    local PORT="${FAKE_JIRA_PORT:-8766}" RUN_DIR="$HOME/Library/Caches/bansho/jira"
     local PID_FILE="$RUN_DIR/fake-site.pid"
     _fjs_running() { [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; }
     case "${1:-status}" in
@@ -103,7 +103,7 @@ ws_fake_jira_site() {
 ws_fake_confluence() {
     local ROOT="$WS_ROOT"
     local PORT="${FAKE_CONF_PORT:-8765}"
-    local RUN_DIR="$HOME/.cache/confluence"
+    local RUN_DIR="$HOME/Library/Caches/bansho/confluence"
     local PID_FILE="$RUN_DIR/fake.pid"
     local LOG_FILE="$RUN_DIR/fake.log"
     local CFG_DIR
@@ -176,7 +176,7 @@ PY
 
 ws_fake_jira() {
     local ROOT="$WS_ROOT"
-    local FAKE_DIR="$HOME/.cache/bansho/jira_fake"
+    local FAKE_DIR="$HOME/Library/Caches/bansho/jira_fake"
     local ORIG="$FAKE_DIR/sources.orig"
 
     _fj_conf() {
@@ -196,11 +196,11 @@ PY
         local n="${2:-20000}" cur
         mkdir -p "$FAKE_DIR"
         cur="$(_fj_conf get)"
-        [ -f "$ORIG" ] || [ "$cur" = "~/.cache/bansho/jira_fake" ] || printf '%s' "$cur" >"$ORIG"
+        [ -f "$ORIG" ] || [ "$cur" = "~/Library/Caches/bansho/jira_fake" ] || printf '%s' "$cur" >"$ORIG"
         rm -f "$FAKE_DIR"/bench-*.json
         python3 "$ROOT/jira/fake_jira_tab.py" "$FAKE_DIR/bench-$n.json" --count "$n" \
             || ws_die "could not write the fake tab"
-        _fj_conf set "~/.cache/bansho/jira_fake" || ws_die "could not point [jira] sources at the fake tab"
+        _fj_conf set "~/Library/Caches/bansho/jira_fake" || ws_die "could not point [jira] sources at the fake tab"
         echo "Jira window now reads $FAKE_DIR; 'ws fake jira stop' switches back"
         ;;
     stop)

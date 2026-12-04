@@ -822,7 +822,7 @@ class LiveDaemon(unittest.TestCase):
         self.conf = os.path.realpath(os.path.join(ROOT, "commands.toml"))
         with open(self.conf, "rb") as fh:
             self.snapshot = fh.read()
-        self.undo_log = os.path.expanduser("~/.cache/bansho/settings-undo.json")
+        self.undo_log = os.path.expanduser("~/Library/Caches/bansho/settings-undo.json")
         try:
             with open(self.undo_log, "rb") as fh:
                 self.undo_snapshot = fh.read()

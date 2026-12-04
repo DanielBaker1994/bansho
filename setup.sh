@@ -43,10 +43,26 @@ procs() {
     for n in "$APP_NAME" $LEGACY; do pgrep -f "$n\.app/Contents/MacOS/"; pgrep -f "/usr/bin/open -W .*$n\.app"; done | sort -u
 }
 
+# move_once FROM TO: a real folder/file FROM becomes TO, only when TO does not exist yet
+move_once() { [ -e "$1" ] && [ ! -L "$1" ] && [ ! -e "$2" ] && { run mkdir -p "${2%/*}" && run mv "$1" "$2"; }; return 0; }
+
 install() {
     local n f old="$HOME/.config/bansho-local" new="${WS_CONFIG_DIR:-$HOME/external/bansho}"
     # settings moved to ~/external/bansho (2026-12-03, CONVENTIONS.md): move an old folder once
-    if [ -d "$old" ] && [ ! -L "$old" ] && [ ! -e "$new" ]; then run mkdir -p "${new%/*}" && run mv "$old" "$new"; fi
+    move_once "$old" "$new"
+    # caches -> ~/Library/Caches/bansho, logs -> ~/Library/Logs/bansho (2026-12-03): move the old ones once
+    move_once "$HOME/.cache/bansho" "$HOME/Library/Caches/bansho"
+    for n in jira confluence notifications; do move_once "$HOME/.cache/$n" "$HOME/Library/Caches/bansho/$n"; done
+    if [ -d "$WS_HOME_DEFAULT/logs" ] && [ ! -L "$WS_HOME_DEFAULT/logs" ]; then
+        run mkdir -p "$HOME/Library/Logs/bansho"
+        for f in "$WS_HOME_DEFAULT"/logs/*/*; do   # file by file: a day folder may exist on both sides
+            [ -e "$f" ] || continue
+            n="$HOME/Library/Logs/bansho/${f#"$WS_HOME_DEFAULT"/logs/}"
+            [ -e "$n" ] && n="${n%.*}.from-config.${n##*.}"
+            move_once "$f" "$n"
+        done
+        run rm -rf "$WS_HOME_DEFAULT/logs"
+    fi
     # ~/.config/bansho: commands.toml rebuilt from this app + ~/external/bansho (exit 3: a repo-mode checkout, left alone)
     run "$APP/Contents/Resources/bin/setup-home.sh" app "$APP" || warn "~/.config/bansho not rebuilt (see above)"
     for n in $LEGACY; do

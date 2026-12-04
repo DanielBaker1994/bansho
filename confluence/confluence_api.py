@@ -30,11 +30,11 @@ to stdout.
                            (favourite = currentUser()) into the favorites
   --users [--refresh]      the Contributor picker's people: everyone seen as
                            creator / last editor on the newest usersScanItems
-                           items in the scope (~/.cache/confluence/users.json,
+                           items in the scope (~/Library/Caches/bansho/confluence/users.json,
                            rebuilt after usersMaxAgeHours; paced)
 
 Rate limits: a 429 (or 503 + Retry-After) the request can't wait out within
-rateLimitMaxWaitSeconds starts a cooldown (~/.cache/confluence/ratelimit.json,
+rateLimitMaxWaitSeconds starts a cooldown (~/Library/Caches/bansho/confluence/ratelimit.json,
 Retry-After else cooldownSeconds): until it ends every command answers
 {ok: false, rateLimited: true, retryIn: N} WITHOUT a request.
 

@@ -74,7 +74,7 @@
     {
       "id": "f-jira-cache",
       "kind": "dir",
-      "path": ".cache/bansho/jira_json",
+      "path": "Library/Caches/bansho/jira_json",
       "why": "`[jira] sources` (commands.toml:273); the offline Jira list reads every *.json/*.tsv here."
     },
     {
@@ -643,7 +643,7 @@
       "oracles": [
         {"kind": "state", "path": "view", "equals": "jira", "after": "open"},
         {"kind": "state", "path": "views.jira.shown", "equals": true, "after": "open"},
-        {"kind": "independent", "describe": "No network touched: the list reads local files from [jira] sources (~/.cache/bansho/jira_json, commands.toml:273). The live Jira row state is NOT exposed over the socket (views.jira is placeholder-only), so row contents need a visual check."},
+        {"kind": "independent", "describe": "No network touched: the list reads local files from [jira] sources (~/Library/Caches/bansho/jira_json, commands.toml:273). The live Jira row state is NOT exposed over the socket (views.jira is placeholder-only), so row contents need a visual check."},
         {"kind": "log", "none_of": ["panic", "ERROR"]}
       ],
       "teardown": ["do:hide"]

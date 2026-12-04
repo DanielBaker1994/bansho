@@ -143,7 +143,7 @@ width = 640
 
 history = 30
 # Every Hyper+X capture is kept here (Recents); pinned as "Screenshots" in Files.
-history-dir = "~/.cache/bansho/screenshots"
+history-dir = "~/Library/Caches/bansho/screenshots"
 enabled = true
 in-palette = false
 label = "Screenshot"
@@ -346,7 +346,7 @@ highlight-color = "44415A"
 accent-color = "EA9A97"
 palette = "C4A7E7, 9CCFD8, F6C177, EB6F92, 3E8FB0"
 
-sources = "~/.cache/bansho/jira_json"
+sources = "~/Library/Caches/bansho/jira_json"
 
 my-work = true
 

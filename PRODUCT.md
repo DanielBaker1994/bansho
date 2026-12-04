@@ -31,7 +31,7 @@ name a user sees says Bansho (bundle display name, status menu, About,
 palette row, tooltips). **bansho** is the technical name and stays on
 purpose: the repo, the executable and bundle (`bansho.app`), the bundle
 id `dev.danielbaker.bansho` (TCC grants hang off it), the CLI, the
-config and cache paths (`~/.config/bansho`, `~/.cache/bansho`) and
+config and cache paths (`~/.config/bansho`, `~/Library/Caches/bansho`) and
 the sockets. Write Bansho in user-facing text and bansho for code,
 paths and commands.
 

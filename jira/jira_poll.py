@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """jira_poll.py - the polling SCHEDULER: runs only the endpoints that are due,
 refreshes the shared cache, publishes the json files the jira window reads,
-and records everything in ~/.cache/jira/status.json.
+and records everything in ~/Library/Caches/bansho/jira/status.json.
 
 launchd fires this every 60s (StartInterval, survives sleep/wake). Each
 endpoint in ~/external/bansho/jira/config.json has its own `window` (10m, 1h, ...):
@@ -25,7 +25,7 @@ Per tick:
                jobs never re-query the same tickets. A job with its own jql
                runs its own search. Syncs are STREAMED: the cache is written
                every checkpointEvery issues with a resume point
-               (~/.cache/jira/checkpoints/NAME.json), so a failure at ticket
+               (~/Library/Caches/bansho/jira/checkpoints/NAME.json), so a failure at ticket
                9,000 keeps 1-8,999 and the next run continues from there.
                Comments come in the search itself (one request per page).
      releases: every version of the projects -> <file>; the ones in
@@ -34,7 +34,7 @@ Per tick:
                in the Jira window; key in (...), clamped to the scope) ->
                favorites.json. No pins = no request.
      directory: projects + assignable users + statuses / types / priorities
-               / fields + releases + labels -> ~/.cache/jira/directory.json
+               / fields + releases + labels -> ~/Library/Caches/bansho/jira/directory.json
                (the pickers' lists; weekly - user search is expensive; no
                tab). Checkpointed per project: a rerun resumes / retries
                only what failed.
@@ -49,9 +49,9 @@ every stage, page (done / total / %, ETA), wait and error. status.json
 `progress` carries the live line the Jira Config window shows.
 logs/YYYY_MM_DD/jira-debug.log (jira_log.py): the same plus every request,
 retry, stage entry/exit and traceback, each tagged [job/stage/project];
-~/.cache/jira/raw/<run>/: every response body + headers as received.
+~/Library/Caches/bansho/jira/raw/<run>/: every response body + headers as received.
 
-Guarded by an flock on ~/.cache/jira/poll.lock: a second invocation while a
+Guarded by an flock on ~/Library/Caches/bansho/jira/poll.lock: a second invocation while a
 poll runs exits at once (status.json lastSkipped records it). A lock held
 longer than lockStaleMinutes belongs to a hung poll: that process is
 terminated and the lock taken over.
@@ -506,7 +506,7 @@ def publish(path: str, items: list, dry: bool) -> None:
 
 def note_fields_seen(file: str, items: list) -> None:
     """The field catalog's "seen" half: field -> files where it had a value
-    (~/.cache/jira/fields_seen.json). Best effort."""
+    (~/Library/Caches/bansho/jira/fields_seen.json). Best effort."""
     seen = jira_api.read_json(FIELDS_SEEN, {})
     if not isinstance(seen, dict):
         seen = {}

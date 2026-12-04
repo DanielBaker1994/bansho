@@ -2912,7 +2912,7 @@ pub fn start_recent(section: &std::collections::HashMap<String, String>) {
         }
         let mut engine = Box::new(crate::engines::recent_files::RecentFiles::new(
             &home,
-            &format!("{home}/.cache/bansho/recent.json"),
+            &format!("{home}/Library/Caches/bansho/recent.json"),
         ));
         let days = section.get("recent-days").and_then(|v| v.parse().ok()).unwrap_or(7);
         let limit = section.get("recent-limit").and_then(|v| v.parse().ok()).unwrap_or(200);

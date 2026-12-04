@@ -11,7 +11,7 @@ WS_APP="/Applications/$APP_NAME.app"
 WS_BIN="$WS_APP/Contents/MacOS/bansho"
 CONF_JSON="$(python3 "$WS_ROOT/jira/jira_config.py" --path 2>/dev/null)"
 [ -n "$CONF_JSON" ] || CONF_JSON="$HOME/external/bansho/jira/config.json"
-CACHE="$HOME/.cache/jira"
+CACHE="$HOME/Library/Caches/bansho/jira"
 STATUS="$CACHE/status.json"
 # The curl log moved to the unified date-based logs/ directory (pylib/log_hub.py).
 LOGS="$HOME/Library/Logs/bansho"; [ -e "$WS_ROOT/bin/build-app.sh" ] && LOGS="$WS_ROOT/logs"   # repo mode: the checkout's logs/

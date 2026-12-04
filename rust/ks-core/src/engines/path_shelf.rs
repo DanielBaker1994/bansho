@@ -212,9 +212,9 @@ pub fn save(path: &str, items: &[Item]) {
 // `finalize`, `load_candidates`, `save`); the save is atomic (tmp + rename)
 // so a concurrent reader in the other process never sees a torn file.
 
-/// `~/.cache/bansho/paths.json`.
+/// `~/Library/Caches/bansho/paths.json`.
 pub fn default_store() -> String {
-    format!("{}/.cache/bansho/paths.json", home_dir())
+    format!("{}/Library/Caches/bansho/paths.json", home_dir())
 }
 
 /// Modification time of the store (`None` when it does not exist).
@@ -457,7 +457,7 @@ pub struct PathShelf {
 
 impl PathShelf {
     pub fn new() -> Self {
-        let store = format!("{}/.cache/bansho/paths.json", home_dir());
+        let store = format!("{}/Library/Caches/bansho/paths.json", home_dir());
         Self::with_rules(store, IgnoreRules::new(&home_dir(), None))
     }
 
