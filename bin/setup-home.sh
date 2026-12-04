@@ -115,7 +115,10 @@ cmd_app() {
     OLD_SEEDS="$(grep '^seed ' "$MARK" 2>/dev/null || true)"
 
     # commands.toml is app-owned: rebuilt from the app's own settings + the personal override
-    local over; over="${WS_COMMANDS_OVERRIDE-$(python3 -B -c "import sys; sys.path.insert(0, '$res/pylib'); import jira_paths; print(jira_paths.CONFIG_DIR)" 2>/dev/null)/commands.toml}"
+    local cfg_dir over
+    cfg_dir="$(python3 -B -c "import sys; sys.path.insert(0, '$res/pylib'); import jira_paths; print(jira_paths.CONFIG_DIR)" 2>/dev/null || true)"
+    [ -n "$cfg_dir" ] || cfg_dir="${WS_CONFIG_DIR:-$HOME/external/bansho}"
+    over="${WS_COMMANDS_OVERRIDE-$cfg_dir/commands.toml}"
     rm -f "$WS_HOME/commands.toml.new"
     python3 -B "$res/pylib/app_config.py" "$res/commands.default.toml" "$WS_HOME/commands.toml" "$over" | sed 's/^/config=/' \
         || die "could not rebuild $WS_HOME/commands.toml"

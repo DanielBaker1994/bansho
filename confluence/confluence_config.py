@@ -40,7 +40,7 @@ import jira_paths  # noqa: E402  (configDir lives in pylib/paths.json)
 
 HOME = os.path.expanduser("~")
 DEFAULT_CONFIG = jira_paths.CONFLUENCE_CONFIG
-CACHE_DIR = os.environ.get("CONFLUENCE_CACHE_DIR") or os.path.join(HOME, "Library/Caches/bansho/confluence")
+CACHE_DIR = os.environ.get("CONFLUENCE_CACHE_DIR") or os.path.join(jira_paths.CONFIG_DIR, "confluence", "cache")
 COMMANDS_CONF = os.environ.get("WS_COMMANDS_CONF") or os.path.join(WS_ROOT, "commands.toml")
 
 # ---------------------------------------------------------------- defaults
@@ -75,21 +75,45 @@ def section_value(section: str, key: str, path: str = COMMANDS_CONF) -> str | No
     return None
 
 
+def _override_path() -> str | None:
+    env = os.environ.get("WS_COMMANDS_OVERRIDE")
+    if env is not None:
+        return env or None
+    return os.path.join(jira_paths.CONFIG_DIR, "commands.toml")
+
+
 def set_section_value(section: str, key: str, value: str | None, path: str = COMMANDS_CONF) -> None:
     """Set (None = remove) `key = value` in `[section]`, keeping every other
     byte (pylib/config_text.config_setting = the app's configSetting); a
-    symlinked commands.toml is written through, never replaced."""
+    symlinked commands.toml is written through, never replaced. When `path` is
+    an installed app's generated commands.toml, mirror the change to the
+    personal override (~/external/bansho/commands.toml) so reinstalls keep it."""
     real = os.path.realpath(path)
     with open(real, encoding="utf-8") as fh:
         lines = fh.read().split("\n")
+    is_generated = bool(lines and lines[0].startswith("# GENERATED"))
     new = config_text.config_setting(lines, section, [(key, value)])
-    if new == lines:
-        return
-    tmp = real + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(new))
-    os.chmod(tmp, os.stat(real).st_mode & 0o7777)
-    os.replace(tmp, real)
+    if new != lines:
+        tmp = real + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(new))
+        os.chmod(tmp, os.stat(real).st_mode & 0o7777)
+        os.replace(tmp, real)
+    if is_generated:
+        over = _override_path()
+        if over and os.path.realpath(over) != real:
+            os.makedirs(os.path.dirname(over), exist_ok=True)
+            if os.path.exists(over):
+                with open(over, encoding="utf-8") as fh:
+                    olines = fh.read().split("\n")
+            else:
+                olines = ["# Personal overrides for bansho (machine-local): tokens, paths, pins."]
+            onew = config_text.config_setting(olines, section, [(key, value)])
+            if onew != olines:
+                otmp = over + ".tmp"
+                with open(otmp, "w", encoding="utf-8") as fh:
+                    fh.write("\n".join(onew))
+                os.replace(otmp, over)
 
 
 def config_path() -> str:

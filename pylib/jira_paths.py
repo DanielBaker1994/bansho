@@ -24,7 +24,7 @@ TEAM_JSON = _path("JIRA_TEAM_JSON", "teamJson")
 LEGACY_CONFIG = _path("JIRA_CONFIG_FILE", "legacyConfig")
 CACHE_DIR = _path("JIRA_CACHE_DIR", "cacheDir")
 CONFLUENCE_CONFIG = _path("CONFLUENCE_CONFIG_JSON", "confluenceConfig")
-OUT_DIR_DEFAULT = os.path.expanduser(_P["outDir"])
+OUT_DIR_DEFAULT = _path("JIRA_OUT_DIR", "outDir")
 
 CACHE = _P["cache"]       # file names inside CACHE_DIR
 TABS = _P["tabs"]         # tab file names inside outDir

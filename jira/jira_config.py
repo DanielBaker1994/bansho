@@ -1098,6 +1098,20 @@ def migrate_v3(data: dict, notes: list) -> None:
     (the live search replaced them - their search-*.json tabs are deleted),
     and the weekly directory job is added once (a user may delete it later)."""
     raw_changes = {}
+    # Migrate old default cache outDirs into persistent ~/external/bansho/jira/jira_json
+    # so downloaded Jira tabs survive reinstalls / uninstalls; custom user paths stay put.
+    legacy_out_dirs = {
+        os.path.expanduser(p)
+        for p in (
+            "~/.cache/kitchen-sink/jira_json",
+            "~/.cache/bansho/jira_json",
+            "~/Library/Caches/bansho/jira_json",
+        )
+    }
+    cur_out = data.get("outDir")
+    if isinstance(cur_out, str) and cur_out.strip() and os.path.expanduser(cur_out.strip()) in legacy_out_dirs:
+        data["outDir"] = OUT_DIR_DEFAULT
+        raw_changes["outDir"] = OUT_DIR_DEFAULT
     if "searches" in data:
         srs = data.pop("searches") or []
         out = os.path.expanduser(data.get("outDir") or OUT_DIR_DEFAULT)

@@ -346,7 +346,7 @@ highlight-color = "44415A"
 accent-color = "EA9A97"
 palette = "C4A7E7, 9CCFD8, F6C177, EB6F92, 3E8FB0"
 
-sources = "~/Library/Caches/bansho/jira_json"
+sources = "~/external/bansho/jira/jira_json"
 
 my-work = true
 

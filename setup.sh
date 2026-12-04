@@ -46,13 +46,56 @@ procs() {
 # move_once FROM TO: a real folder/file FROM becomes TO, only when TO does not exist yet
 move_once() { [ -e "$1" ] && [ ! -L "$1" ] && [ ! -e "$2" ] && { run mkdir -p "${2%/*}" && run mv "$1" "$2"; }; return 0; }
 
+# merge_dir SRC DST: non-destructively move missing entries from SRC into DST (never overwrites DST)
+merge_dir() {
+    local src="$1" dst="$2" item base target
+    [ -d "$src" ] && [ ! -L "$src" ] || return 0
+    if [ ! -e "$dst" ]; then
+        run mkdir -p "${dst%/*}" && run mv "$src" "$dst"
+        return 0
+    fi
+    [ -d "$dst" ] || return 0
+    while IFS= read -r -d '' item; do
+        base="${item##*/}"
+        [ "$base" = ".DS_Store" ] && continue
+        target="$dst/$base"
+        if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+            run mv "$item" "$target"
+        elif [ -d "$item" ] && [ ! -L "$item" ] && [ -d "$target" ] && [ ! -L "$target" ]; then
+            merge_dir "$item" "$target"
+        fi
+    done < <(find "$src" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
+    if ! dry && [ -d "$src" ] && [ -z "$(ls -A "$src" 2>/dev/null)" ]; then
+        run rmdir "$src"
+    fi
+    return 0
+}
+
 install() {
-    local n f old="$HOME/.config/bansho-local" new="${WS_CONFIG_DIR:-$HOME/external/bansho}"
-    # settings moved to ~/external/bansho (2026-12-03, CONVENTIONS.md): move an old folder once
-    move_once "$old" "$new"
-    # caches -> ~/Library/Caches/bansho, logs -> ~/Library/Logs/bansho (2026-12-03): move the old ones once
-    move_once "$HOME/.cache/bansho" "$HOME/Library/Caches/bansho"
-    for n in jira confluence notifications; do move_once "$HOME/.cache/$n" "$HOME/Library/Caches/bansho/$n"; done
+    local n f ext="${WS_CONFIG_DIR:-$HOME/external/bansho}"
+    # Personal config, tokens, and downloaded Jira/Confluence data all live in ~/external/bansho
+    # so they survive every reinstall and uninstall. Merge non-destructively from all old homes.
+    for f in "$HOME/.config/bansho-local" "$HOME/.config/kitchen-sink-local"; do
+        merge_dir "$f" "$ext"
+    done
+    merge_dir "$HOME/.config/jira" "$ext/jira"
+    merge_dir "$HOME/.config/confluence" "$ext/confluence"
+    # Downloaded Jira & Confluence data (moved out of disposable caches into ~/external/bansho)
+    merge_dir "$HOME/Library/Caches/bansho/jira" "$ext/jira/cache"
+    merge_dir "$HOME/.cache/jira" "$ext/jira/cache"
+    for f in "$HOME/Library/Caches/bansho/jira_json" "$HOME/.cache/bansho/jira_json" "$HOME/.cache/kitchen-sink/jira_json"; do
+        merge_dir "$f" "$ext/jira/jira_json"
+    done
+    for n in jira_releases jira_labels jira_boards jira_mywork; do
+        for f in "$HOME/Library/Caches/bansho/$n" "$HOME/.cache/bansho/$n" "$HOME/.cache/kitchen-sink/$n"; do
+            merge_dir "$f" "$ext/jira/$n"
+        done
+    done
+    merge_dir "$HOME/Library/Caches/bansho/confluence" "$ext/confluence/cache"
+    merge_dir "$HOME/.cache/confluence" "$ext/confluence/cache"
+    # Disposable caches -> ~/Library/Caches/bansho, logs -> ~/Library/Logs/bansho
+    merge_dir "$HOME/.cache/bansho" "$HOME/Library/Caches/bansho"
+    merge_dir "$HOME/.cache/notifications" "$HOME/Library/Caches/bansho/notifications"
     if [ -d "$WS_HOME_DEFAULT/logs" ] && [ ! -L "$WS_HOME_DEFAULT/logs" ]; then
         run mkdir -p "$HOME/Library/Logs/bansho"
         for f in "$WS_HOME_DEFAULT"/logs/*/*; do   # file by file: a day folder may exist on both sides
@@ -164,7 +207,7 @@ uninstall() {
     for p in $RUNTIME_FILES "${TMPDIR:-/tmp}"/ks-quick.sock "${TMPDIR:-/tmp}"/ws-notes.sock "${TMPDIR:-/tmp}/$APP_NAME.lockdir"; do
         [ -e "$p" ] && run rm -rf "$p"
     done
-    echo "Kept your settings: ${WS_CONFIG_DIR:-~/external/bansho}"
+    echo "Kept your settings + Jira/Confluence data: ${WS_CONFIG_DIR:-~/external/bansho}"
 }
 
 case "${1:-}" in

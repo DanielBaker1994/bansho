@@ -94,6 +94,44 @@ t "the old file is kept" test -f "$WSH/commands.toml.pre-app-owned"
 t "reported" grep -q '^config=moved to override: \[jira\] enabled' <<<"$OUT"
 t "version recorded" grep -q '^version=9.9.11' "$WSH/.install"
 
+echo "jira + confluence tokens and downloaded data survive reinstall"
+mkdir -p "$LOCAL/jira/cache" "$LOCAL/jira/jira_json" "$LOCAL/confluence/cache"
+printf '{"site":"https://jira.work","token":"secret-jira"}\n' > "$LOCAL/jira/config.json"
+printf '{"issues":{"PRO-1":{}}}\n' > "$LOCAL/jira/cache/jiras.json"
+printf '[{"key":"PRO-1"}]\n' > "$LOCAL/jira/jira_json/all.json"
+printf '{"site":"https://conf.work","token":"secret-conf"}\n' > "$LOCAL/confluence/config.json"
+printf '[jira]\nsources = "~/Library/Caches/bansho/jira_json"\n' > "$LOCAL/commands.toml"
+sed -i '' 's/^APP_VERSION=.*/APP_VERSION="9.9.12"/' "$RES/install.conf"
+OUT="$(bash "$SETUP" app "$APP")"
+t "jira token untouched" grep -q 'secret-jira' "$LOCAL/jira/config.json"
+t "confluence token untouched" grep -q 'secret-conf' "$LOCAL/confluence/config.json"
+t "downloaded jira cache untouched" grep -q 'PRO-1' "$LOCAL/jira/cache/jiras.json"
+t "downloaded jira tabs untouched" grep -q 'PRO-1' "$LOCAL/jira/jira_json/all.json"
+t "jira stays enabled when config.json exists" awk '/^\[jira\]/{f=1;next}/^\[/{f=0}f && /^enabled = true/{ok=1}END{exit !ok}' "$WSH/commands.toml"
+t "legacy sources cache path upgraded to external/bansho" grep -q 'sources = "~/external/bansho/jira/jira_json"' "$WSH/commands.toml"
+t "stale legacy sources dropped from override" bash -c "! grep -q 'Library/Caches/bansho/jira_json' '$LOCAL/commands.toml'"
+
+echo "non-destructive merge_dir from old homes (never overwrites existing tokens)"
+mkdir -p "$HOME/.config/bansho-local/jira" "$HOME/Library/Caches/bansho/jira" "$HOME/Library/Caches/bansho/jira_boards" "$HOME/Library/Caches/bansho/confluence"
+printf '{"site":"https://old.jira","token":"OLD-MUST-NOT-OVERWRITE"}\n' > "$HOME/.config/bansho-local/jira/config.json"
+printf '{"project_keys":["PRO"]}\n' > "$HOME/.config/bansho-local/jira/team.json"
+printf '{"ok":true}\n' > "$HOME/Library/Caches/bansho/jira/status.json"
+printf '[{"id":1}]\n' > "$HOME/Library/Caches/bansho/jira_boards/board-1.json"
+printf '{"cached":1}\n' > "$HOME/Library/Caches/bansho/confluence/page.json"
+bash -c "
+  set -uo pipefail
+  source <(sed -n '/^ok()/,/^install()/p' '$RES/setup.sh' | sed '\$d')
+  merge_dir '$HOME/.config/bansho-local' '$LOCAL'
+  merge_dir '$HOME/Library/Caches/bansho/jira' '$LOCAL/jira/cache'
+  merge_dir '$HOME/Library/Caches/bansho/jira_boards' '$LOCAL/jira/jira_boards'
+  merge_dir '$HOME/Library/Caches/bansho/confluence' '$LOCAL/confluence/cache'
+" >/dev/null
+t "existing jira token NOT overwritten by old copy" grep -q 'secret-jira' "$LOCAL/jira/config.json"
+t "missing team.json merged from old home" grep -q 'project_keys' "$LOCAL/jira/team.json"
+t "downloaded jira status merged from old cache" test -f "$LOCAL/jira/cache/status.json"
+t "downloaded jira boards merged from old cache" test -f "$LOCAL/jira/jira_boards/board-1.json"
+t "downloaded confluence cache merged from old cache" test -f "$LOCAL/confluence/cache/page.json"
+
 echo "stack: config links"
 OUT="$(bash "$SETUP" stack 2>&1)"
 t "stack succeeds" grep -q 'result=ok' <<<"$OUT"
