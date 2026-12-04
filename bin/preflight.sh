@@ -107,20 +107,16 @@ else
     add copies core warn 1 "One copy of the app" "${COPIES:-not indexed yet}"
 fi
 
-FM_BIN="$(conf_value ai fm-bin)"; FM_BIN="${FM_BIN:-/usr/bin/fm}"
-FM_BIN="${FM_BIN/#\~/$HOME}"
-if [ ! -x "$FM_BIN" ]; then
-    add apple-model features warn 0 "Apple on-device model" "$FM_BIN not found" \
-        "The AI view will not be usable on this Mac. Everything else works."
+MDGEN_BIN="$(conf_value ai mdgen-bin)"; MDGEN_BIN="${MDGEN_BIN:-~/.local/bin/mdgen}"
+MDGEN_BIN="${MDGEN_BIN/#\~/$HOME}"
+if [ ! -x "$MDGEN_BIN" ]; then
+    add email-agent features warn 0 "Email agent (mdgen polish)" "$MDGEN_BIN not found" \
+        "The AI view and Hyper+E need dotfiles' mdgen + herdr: ~/.dotfiles/setup.sh fix. Everything else works."
+elif ! command -v herdr >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/herdr" ]; then
+    add email-agent features warn 0 "Email agent (mdgen polish)" "herdr not found" \
+        "The AI view and Hyper+E run the agent in herdr: ~/.dotfiles/setup.sh deps. Everything else works."
 else
-    FM_OUT="$(perl -e 'alarm 10; exec @ARGV' "$FM_BIN" available 2>&1 | head -1)"; FM_RC=${PIPESTATUS[0]}
-    if [ "$FM_RC" = 0 ]; then
-        add apple-model features warn 1 "Apple on-device model" "${FM_OUT:-available}"
-    else
-        add apple-model features warn 0 "Apple on-device model" "${FM_OUT:-not available}" \
-            "The AI view will not be usable until Apple Intelligence is turned on (System Settings ▸ Apple Intelligence & Siri). Everything else works." \
-            "url:x-apple.systempreferences:com.apple.Siri-Settings.extension"
-    fi
+    add email-agent features warn 1 "Email agent (mdgen polish)" "$MDGEN_BIN"
 fi
 
 PY="$(command -v python3 2>/dev/null || true)"

@@ -1,29 +1,25 @@
-//! Port of `AIWindow.swift` — the AI rules view.
-//!
-//! The rules engine itself (`pylib/ai_format.py`) is already ported in
-//! [`crate::engines::ai_format`]. This module builds the window MODEL around
-//! it: the `[ai]` config, the rule tabs, the right-pane mode, the run /
-//! streaming state, the keys and the copy model. The pasteboard write goes
-//! through [`RichText::copy`] (HTML + RTF + plain text) and the streaming `fm`
-//! child is spawned by [`AIWindowModel::spawn_part`]; the right-pane
+//! The AI view: pick a rule, paste a draft, Ctrl+Enter, and the herdr agent `email` rewrites it
+//! (`ks_core::engines::polish`, the same engine as Hyper+E). This module is the window MODEL: the
+//! `[ai]` config, the rule tabs, the right-pane mode, the run state (`mdgen polish` child: stdout =
+//! the agent's reply, the answer is read back from the draft file), the keys and the copy model. The
+//! pasteboard write goes through [`RichText::copy`] (HTML + RTF + plain text); the right-pane
 //! `WKWebView` preview (`macos`) loads the ported `ai_format` HTML for the
 //! Markdown / Outlook / Webex modes.
 
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
 use serde_json::{json, Value};
 
 use crate::app::registry::{PaletteCommand, RectI, Registry, SlotMember, SlotView};
-use crate::engines::ai_format::{
-    AnswerCleanup, AIRule, CodeGuard, PaneMode, PasteTarget, RichText, TokenBudget,
-};
+use crate::engines::ai_format::{AIRule, PaneMode, PasteTarget, RichText};
+use ks_core::engines::polish;
 
 // macOS virtual key codes used by `AIWindow.handleKey`.
 pub const KEY_ESC: u16 = 53;
@@ -76,8 +72,9 @@ impl AIConfig {
         self.number("sidebar-width", DEFAULT_SIDEBAR_WIDTH)
     }
 
-    pub fn fm_bin(&self) -> String {
-        expand_tilde(&self.string("fm-bin", "/usr/bin/fm"))
+    /// `[ai] mdgen-bin`: dotfiles' `mdgen` (its `polish` drives the herdr agent `email`).
+    pub fn mdgen_bin(&self) -> String {
+        expand_tilde(&self.string("mdgen-bin", "~/.local/bin/mdgen"))
     }
 
     /// `aiPath("rules-dir", userDir + "/rules")`.
@@ -183,182 +180,47 @@ pub fn localized_standard_cmp(a: &str, b: &str) -> Ordering {
 // Run / streaming state (`run()` → `runPart` → `finish`)
 // ---------------------------------------------------------------------------
 
-/// One step's outcome from [`AIRunState::finish_step`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StepOutcome {
-    /// More parts / steps: the driver should run the process again.
-    Continue,
-    Done { missing: i64, warn: bool },
-    Failed,
-}
-
-/// The per-run fields of `AIWindow` (`steps`, `parts`, `doneParts`,
-/// `streamData`, `guardCode`, `answer`…). `finish_step` covers the decision
-/// tree; the `fm` process spawn lives on [`AIWindowModel::spawn_part`] (the
-/// state here is pure so it stays testable without a child).
+/// The run in flight / the last answer. Pure, so it stays testable without a child; the
+/// `mdgen polish` spawn lives on [`AIWindowModel::spawn_part`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AIRunState {
-    pub steps: Vec<AIRule>,
-    pub step_index: usize,
-    pub step_input: String,
-    pub parts: Vec<String>,
-    pub part_index: usize,
-    pub done_parts: Vec<String>,
-    pub stream: String,
-    pub step_notes: Vec<String>,
-    pub guard_code: Option<CodeGuard>,
     pub answer: String,
     pub answer_input: String,
     pub answer_diff: bool,
+    /// The agent's reply (the child's stdout), shown in the status line.
+    pub reply: String,
     pub running: bool,
     pub run_gen: u64,
     pub started: f64,
 }
 
 impl AIRunState {
-    /// `run()`'s setup + `startStep(0, …)`.
-    pub fn start(&mut self, steps: Vec<AIRule>, input_text: &str, protect_code: bool) {
-        if steps.is_empty() {
-            return;
-        }
+    pub fn start(&mut self, rule: &AIRule, input_text: &str) {
         self.run_gen += 1;
-        self.step_notes.clear();
         self.answer.clear();
+        self.reply.clear();
         self.answer_input = input_text.to_string();
-        self.answer_diff = steps[0].diff();
-        self.guard_code = if protect_code {
-            let g = CodeGuard::new(input_text);
-            if g.codes.is_empty() {
-                None
-            } else {
-                Some(g)
-            }
-        } else {
-            None
-        };
+        self.answer_diff = rule.diff();
         self.running = true;
         self.started = now_secs();
-        self.steps = steps;
-        let guarded = self.guard_code.as_ref().map(|g| g.text.clone());
-        let text = guarded.unwrap_or_else(|| input_text.to_string());
-        self.start_step(0, &text);
     }
 
-    /// `startStep(_:text:)` — prepare the input and split it into parts.
-    pub fn start_step(&mut self, i: usize, text: &str) {
-        if i >= self.steps.len() {
-            return;
-        }
-        let rule = self.steps[i].clone();
-        self.step_index = i;
-        self.step_input = rule.prepare(text);
-        let guarded = self.guard_code.is_some();
-        let instructions = format!("{}{}", rule.instructions_for(guarded), rule.prompt);
-        let budget = TokenBudget::part_budget(&instructions);
-        self.parts = if rule.chunk() {
-            TokenBudget::parts(&self.step_input, budget)
-        } else {
-            vec![self.step_input.clone()]
-        };
-        self.part_index = 0;
-        self.done_parts.clear();
-        self.stream.clear();
-    }
-
-    /// `outPipe` chunks → `chunk(gen:)`.
+    /// stdout chunks = the agent's reply.
     pub fn push_chunk(&mut self, s: &str) {
-        self.stream.push_str(s);
+        self.reply.push_str(s);
     }
 
-    fn trimmed_stream(&self) -> String {
-        self.stream.trim().to_string()
-    }
-
-    /// `stepSoFar()` — the joined parts, fence-unwrapped like the window.
-    pub fn step_so_far(&self) -> String {
-        let cur = self.trimmed_stream();
-        let mut parts: Vec<String> = self.done_parts.clone();
-        if !cur.is_empty() {
-            parts.push(cur);
-        }
-        let joined = parts.join("\n\n");
-        if self.guard_code.is_some() || !self.answer_input.starts_with("```") {
-            AnswerCleanup::unwrap_fence(&joined)
-        } else {
-            joined
-        }
-    }
-
-    /// `soFar()` — the code guard put back.
-    pub fn so_far(&self) -> (String, i64) {
-        let text = self.step_so_far();
-        match &self.guard_code {
-            Some(g) => g.restore(&text),
-            None => (text, 0),
-        }
-    }
-
-    /// `finish(gen:code:err:)` — advance parts / steps or finish the run.
-    /// Returns [`StepOutcome::Continue`] when the driver should run again.
-    pub fn finish_step(&mut self, code: i32, err: &str) -> StepOutcome {
-        let rule = self.steps[self.step_index].clone();
-        if code == 0 && self.part_index + 1 < self.parts.len() {
-            self.done_parts.push(self.trimmed_stream());
-            self.part_index += 1;
-            self.stream.clear();
-            return StepOutcome::Continue;
-        }
-        let mut code = code;
-        let mut step_text = self.step_so_far();
-        if code != 0 && self.step_index > 0 {
-            // a later rule failed: keep the earlier step's answer, warn.
-            let line = err
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .last()
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("exit {code}"));
-            self.step_notes
-                .push(format!("\u{201c}{}\u{201d} failed ({})", rule.name, strip_ansi(&line)));
-            step_text = self.step_input.clone();
-            code = 0;
-        } else if code == 0 {
-            let (text, note) = rule.accept(&self.step_input, &step_text);
-            step_text = text;
-            if let Some(n) = note {
-                self.step_notes.push(n);
-            }
-        }
-        self.stream.clear();
-        if code == 0 && self.step_index + 1 < self.steps.len() {
-            let next = self.step_index + 1;
-            self.start_step(next, &step_text);
-            return StepOutcome::Continue;
-        }
-        let missing = match &self.guard_code {
-            Some(g) => g.restore(&step_text).1,
-            None => 0,
-        };
-        self.answer = match &self.guard_code {
-            Some(g) => g.restore(&step_text).0,
-            None => step_text,
-        };
+    /// The child exited: read the draft back. `Ok(changed)`, or mdgen's error line.
+    pub fn finish(&mut self, draft: &Path, code: i32, err: &str) -> Result<bool, String> {
         self.running = false;
-        if code != 0 {
-            StepOutcome::Failed
-        } else {
-            StepOutcome::Done {
-                missing,
-                warn: !self.step_notes.is_empty(),
-            }
-        }
+        let done = polish::outcome(draft, code, &self.reply, err)?;
+        self.reply = done.reply;
+        self.answer = done.text;
+        Ok(done.changed)
     }
 
-    /// `cancelRun(quiet:)`.
     pub fn cancel(&mut self) {
         self.run_gen += 1;
-        self.stream.clear();
         self.running = false;
     }
 }
@@ -441,16 +303,6 @@ fn pump<R: Read>(mut pipe: R, gen: u64, q: &StreamQueue, is_stdout: bool) {
     } else {
         push_event(q, StreamEvent::StderrEof { gen });
     }
-}
-
-/// The last non-blank, ANSI-stripped stderr line (Swift's `err.split(...).last`).
-fn last_error_line(err: &str, code: i32) -> String {
-    err.lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .last()
-        .map(strip_ansi)
-        .unwrap_or_else(|| format!("exit {code}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -825,6 +677,9 @@ pub enum CopyPlan {
 // The window model
 // ---------------------------------------------------------------------------
 
+/// The status while the agent works.
+pub const ASKING: &str = "Asking the email agent\u{2026} (watch it: herdr prefix+a \u{2192} email)";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AITone {
     Dim,
@@ -844,12 +699,12 @@ pub struct AIWindowModel {
     pub input: String,
     pub status: String,
     pub status_tone: AITone,
-    pub available: Option<bool>,
-    pub unavailable_why: String,
     pub rendered: HashMap<String, String>,
+    /// The draft file `mdgen polish` edits (~/Library/Caches/bansho/polish/ai-view.md).
+    pub draft: PathBuf,
     #[cfg(target_os = "macos")]
     preview: Option<macos::AIPreview>,
-    /// The live `fm respond --stream` child (killed by `cancel_run` / `Drop`).
+    /// The live `mdgen polish` child (killed by `cancel_run` / `Drop`).
     process: Option<Child>,
     /// Reader-thread → UI event queue (see [`StreamEvent`]).
     stream: StreamQueue,
@@ -882,9 +737,8 @@ impl AIWindowModel {
             input: String::new(),
             status: String::new(),
             status_tone: AITone::Dim,
-            available: None,
-            unavailable_why: String::new(),
             rendered: HashMap::new(),
+            draft: polish::draft_path("ai-view"),
             #[cfg(target_os = "macos")]
             preview: None,
             process: None,
@@ -966,132 +820,59 @@ impl AIWindowModel {
         self.status_tone = tone;
     }
 
-    /// `checkAvailable()` — record the `fm available` result.
-    pub fn set_available(&mut self, ok: bool, why: &str) {
-        self.available = Some(ok);
-        self.unavailable_why = if ok { String::new() } else { why.to_string() };
-    }
-
     /// `run()`'s validation + state setup (no process). Use [`Self::start_run`]
-    /// to also spawn the first `fm` child.
+    /// to also spawn the `mdgen polish` child.
     pub fn begin_run(&mut self, input_text: &str) -> Result<(), String> {
-        let Some(picked) = self.rule().cloned() else {
+        let Some(rule) = self.rule().cloned() else {
             return Err("no rules — press + to make one".to_string());
         };
-        let steps = AIRule::chain(&picked);
         let text = input_text.trim();
         if text.is_empty() {
             self.set_status("Type something on the left first", AITone::Warning);
             return Err("empty input".to_string());
         }
-        if self.available == Some(false) {
-            let why = self.unavailable_why.clone();
-            self.set_status(why, AITone::Danger);
-            return Err("Apple Intelligence unavailable".to_string());
-        }
-        let protect = steps[0].protect_code();
         self.input = input_text.to_string();
-        self.run.start(steps, text, protect);
-        self.set_status("Asking the on-device model\u{2026}", AITone::Dim);
+        self.run.start(&rule, text);
+        self.set_status(ASKING, AITone::Dim);
         Ok(())
     }
 
     /// `run()` end-to-end: validate + set up ([`Self::begin_run`]) then spawn
-    /// the first `fm respond --stream` child ([`Self::spawn_part`]). The caller
-    /// drives the stream with [`Self::poll_stream`] until `run.running` clears.
-    /// A spawn failure is reported in `status` (danger), not as an `Err`, just
-    /// like `run()`'s `finish(gen:code:-1)` path.
+    /// the child ([`Self::spawn_part`]). The caller drives it with
+    /// [`Self::poll_stream`] until `run.running` clears. A spawn failure is
+    /// reported in `status` (danger), not as an `Err`.
     pub fn start_run(&mut self, input_text: &str) -> Result<(), String> {
         self.begin_run(input_text)?;
         self.spawn_part();
         Ok(())
     }
 
-    /// `runPart(_:)` — spawn `fm respond --stream` and stream its output.
-    ///
-    /// The rule/part come from the current [`AIRunState`] (the caller has run
-    /// `begin_run` / `start_step`). argv is `fmBin` + `r.arguments(guarded:)`
-    /// and stdin is `r.wrap(parts[partIndex])` — see `pylib/ai_format.py`
-    /// `rule_arguments` / `rule_wrap`. Spawn failures set a danger status (no
-    /// panic); stdout/stderr are pumped by detached reader threads into
-    /// `self.stream`, which [`Self::poll_stream`] drains.
+    /// Spawn `mdgen polish` on the draft; stdout/stderr are pumped by
+    /// detached reader threads into `self.stream`, which [`Self::poll_stream`] drains.
     pub fn spawn_part(&mut self) {
         if let Err(err) = self.spawn_process() {
-            // `finish(gen:code:-1, err:)`'s failure tail, without a child.
             self.run.running = false;
-            self.set_status(format!("fm failed: {}", strip_ansi(&err)), AITone::Danger);
+            self.set_status(format!("Polish failed: {}", strip_ansi(&err)), AITone::Danger);
         }
     }
 
-    /// Do the actual `Process`/pipes/threads work of `runPart(_:)`. Returns the
-    /// `couldn't start …` message on a spawn error.
     fn spawn_process(&mut self) -> Result<(), String> {
-        let Some(rule) = self.run.steps.get(self.run.step_index).cloned() else {
+        let Some(rule) = self.rule().cloned() else {
             return Err("no active rule".to_string());
         };
-        let Some(part) = self.run.parts.get(self.run.part_index).cloned() else {
-            return Err("no part to send".to_string());
-        };
-        let fm = self.config.fm_bin();
-        let guarded = self.run.guard_code.is_some();
-        let args = rule.arguments(guarded);
-
-        let n = self.run.parts.len();
-        let step_note = if self.run.steps.len() > 1 {
-            format!(
-                " {} ({} of {})",
-                rule.name,
-                self.run.step_index + 1,
-                self.run.steps.len()
-            )
-        } else {
-            String::new()
-        };
-        let part_note = if n > 1 {
-            format!(" part {} of {n}", self.run.part_index + 1)
-        } else {
-            String::new()
-        };
-        self.set_status(
-            format!("Asking the on-device model\u{2026}{step_note}{part_note}"),
-            AITone::Dim,
-        );
-
         self.pending_err.clear();
         self.stdout_eof = false;
         self.stderr_eof = false;
-
-        let mut child = Command::new(&fm)
-            .args(&args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("couldn't start {fm}: {e}"))?;
-
+        let mut child = polish::spawn_with(&self.config.mdgen_bin(), &self.draft, &self.run.answer_input, &rule.request())?;
         let gen = self.run.run_gen;
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-
-        // Feed the part on a utility thread (Swift's global-queue write) so a
-        // full pipe can't stall the caller; dropping the handle closes stdin.
-        let payload = rule.wrap(&part);
-        thread::spawn(move || {
-            if let Some(mut si) = stdin {
-                let _ = si.write_all(payload.as_bytes());
-            }
-        });
-
-        if let Some(out) = stdout {
+        if let Some(out) = child.stdout.take() {
             let q = Arc::clone(&self.stream);
             thread::spawn(move || pump(out, gen, &q, true));
         }
-        if let Some(err) = stderr {
+        if let Some(err) = child.stderr.take() {
             let q = Arc::clone(&self.stream);
             thread::spawn(move || pump(err, gen, &q, false));
         }
-
         self.process = Some(child);
         Ok(())
     }
@@ -1139,51 +920,28 @@ impl AIWindowModel {
         self.finish_part(code, &err);
     }
 
-    /// Advance to the next part / step, or finish the run with a status.
+    /// The child exited: read the answer back and set the status.
     fn finish_part(&mut self, code: i32, err: &str) {
-        match self.run.finish_step(code, err) {
-            StepOutcome::Continue => self.spawn_part(),
-            StepOutcome::Failed => {
-                self.set_status(
-                    format!("fm failed: {}", last_error_line(err, code)),
-                    AITone::Danger,
-                );
-            }
-            StepOutcome::Done { missing, .. } => self.complete_status(missing),
+        let draft = self.draft.clone();
+        match self.run.finish(&draft, code, err) {
+            Ok(changed) => self.complete_status(changed),
+            Err(e) => self.set_status(format!("Polish failed: {}", strip_ansi(&e)), AITone::Danger),
         }
     }
 
-    /// The success tail of `finish(gen:code:err:)`: notes / missing-code /
-    /// diff-change / plain "Done" status.
-    fn complete_status(&mut self, missing: i64) {
+    /// The success status: change count (diff rules) or Done, time, the agent's reply.
+    fn complete_status(&mut self, changed: bool) {
         let secs = format!("{:.1} s", (now_secs() - self.run.started).max(0.0));
-        let parts_note = if self.run.parts.len() > 1 {
-            format!(" \u{00b7} {} parts", self.run.parts.len())
-        } else {
-            String::new()
-        };
-        if !self.run.step_notes.is_empty() {
-            self.set_status(
-                format!("{} \u{00b7} {secs}", self.run.step_notes.join(" \u{00b7} ")),
-                AITone::Warning,
-            );
-        } else if missing > 0 {
-            let block = if missing == 1 { "code block" } else { "code blocks" };
-            self.set_status(
-                format!("The model dropped {missing} {block} \u{2014} check before sending{parts_note}"),
-                AITone::Warning,
-            );
+        let reply = polish::headline(&self.run.reply);
+        let tail = if reply.is_empty() { String::new() } else { format!(" \u{00b7} {reply}") };
+        if !changed {
+            self.set_status(format!("No changes \u{2713} \u{00b7} {secs}{tail}"), AITone::Success);
         } else if self.run.answer_diff {
             let n = diff_change_count(&self.run.answer_input, &self.run.answer);
-            let tone = if n == 0 { AITone::Success } else { AITone::Dim };
-            let head = if n == 0 {
-                "No changes \u{2713}".to_string()
-            } else {
-                format!("{n} change{}", if n == 1 { "" } else { "s" })
-            };
-            self.set_status(format!("{head} \u{00b7} {secs}{parts_note}"), tone);
+            let head = if n == 0 { "No changes \u{2713}".to_string() } else { format!("{n} change{}", if n == 1 { "" } else { "s" }) };
+            self.set_status(format!("{head} \u{00b7} {secs}{tail}"), if n == 0 { AITone::Success } else { AITone::Dim });
         } else {
-            self.set_status(format!("Done \u{00b7} {secs}{parts_note}"), AITone::Dim);
+            self.set_status(format!("Done \u{00b7} {secs}{tail}"), AITone::Dim);
         }
     }
 
@@ -1269,7 +1027,7 @@ impl AIWindowModel {
         p.set_hidden(false);
         if self.run.answer.is_empty() {
             let msg = if self.run.running {
-                "Waiting for the model\u{2026}"
+                "Waiting for the email agent\u{2026} (herdr prefix+a \u{2192} email)"
             } else {
                 "Run a rule \u{2014} the answer shows here as it will look pasted into your target."
             };
@@ -1303,11 +1061,7 @@ impl AIWindowModel {
             "running": self.run.running,
             "answer": self.run.answer,
             "answerDiff": self.run.answer_diff,
-            "steps": self.run.steps.len(),
-            "stepIndex": self.run.step_index,
-            "part": self.run.part_index,
-            "parts": self.run.parts.len(),
-            "available": self.available,
+            "reply": self.run.reply,
             "status": self.status,
             "statusTone": match self.status_tone {
                 AITone::Dim => "dim",
@@ -1327,7 +1081,7 @@ impl AIWindowModel {
 
 impl Drop for AIWindowModel {
     fn drop(&mut self) {
-        // Kill on drop: never leave a detached `fm` streaming at teardown.
+        // Kill on drop: never leave a detached `mdgen polish` running at teardown.
         if let Some(mut child) = self.process.take() {
             let _ = child.kill();
         }
@@ -1498,16 +1252,6 @@ mod tests {
         dir
     }
 
-    fn helper_ready() -> bool {
-        let lib = format!("{}/../../pylib", env!("CARGO_MANIFEST_DIR"));
-        if !crate::app::python_helper::lib_has_helper(&lib) {
-            return false;
-        }
-        let h = crate::app::python_helper::PythonHelper::shared();
-        h.configure(&lib);
-        h.call_default("ping", json!({})).is_ok()
-    }
-
     #[test]
     fn rule_files_sorted_and_filtered() {
         let dir = temp_dir("rules");
@@ -1545,7 +1289,9 @@ mod tests {
     #[test]
     fn mode_set_clamps_and_tracks_target() {
         let mut m = AIWindowModel::default();
-        m.rules = vec![AIRule::new("/tmp/r.md", "r")]; // plain → no Diff
+        let mut plain = AIRule::new("/tmp/r.md", "r");
+        plain.output = "plain".to_string();
+        m.rules = vec![plain]; // plain → no Diff
         assert_eq!(
             m.modes(),
             vec![PaneMode::Markdown, PaneMode::Outlook],
@@ -1567,62 +1313,36 @@ mod tests {
         assert_eq!(m.mode, PaneMode::Diff);
     }
 
-    #[test]
-    fn run_state_single_step_done() {
-        let mut run = AIRunState::default();
-        let rule = AIRule::new("/tmp/r.md", "r");
-        run.start(vec![rule], "hello", true);
-        assert!(run.running);
-        assert_eq!(run.step_input, "hello", "prepare() falls back to the text");
-        assert_eq!(run.parts, vec!["hello".to_string()], "plain rule = one part");
-        run.push_chunk("wor");
-        run.push_chunk("ld");
-        assert_eq!(run.step_so_far(), "world");
-        assert_eq!(run.finish_step(0, ""), StepOutcome::Done { missing: 0, warn: false });
-        assert_eq!(run.answer, "world");
-        assert!(!run.running);
+    fn draft_with(dir: &std::path::Path, text: &str) -> std::path::PathBuf {
+        let p = dir.join("draft.md");
+        std::fs::write(&p, text).unwrap();
+        p
     }
 
     #[test]
-    fn run_state_multi_part_joins_with_blank_lines() {
+    fn run_state_reads_the_draft_back() {
+        let dir = temp_dir("run-state");
         let mut run = AIRunState::default();
-        let rule = AIRule::new("/tmp/r.md", "r");
-        run.start(vec![rule], "hello", false);
-        // force two parts (the helper may return one; simulate the split).
-        run.parts = vec!["p1".to_string(), "p2".to_string()];
-        run.part_index = 0;
-        run.stream = "first".to_string();
-        assert_eq!(run.finish_step(0, ""), StepOutcome::Continue, "advance part");
-        assert_eq!(run.part_index, 1);
-        assert_eq!(run.done_parts, vec!["first".to_string()]);
-        assert!(run.running);
-        assert_eq!(run.step_so_far(), "first");
-        run.stream = "second".to_string();
-        assert_eq!(run.finish_step(0, ""), StepOutcome::Done { missing: 0, warn: false });
-        assert_eq!(run.answer, "first\n\nsecond");
+        run.start(&AIRule::new("/tmp/r.md", "r"), "hello");
+        assert!(run.running && run.answer_diff);
+        run.push_chunk("Fixed ");
+        run.push_chunk("casing.\n");
+        let draft = draft_with(&dir, "Hello.\n");
+        assert_eq!(run.finish(&draft, 0, ""), Ok(true));
+        assert_eq!((run.answer.as_str(), run.reply.as_str()), ("Hello.", "Fixed casing."));
         assert!(!run.running);
-    }
-
-    #[test]
-    fn run_state_chain_advances_steps() {
-        let mut run = AIRunState::default();
-        let a = AIRule::new("/tmp/a.md", "a");
-        let b = AIRule::new("/tmp/b.md", "b");
-        run.start(vec![a, b], "x", false);
-        run.push_chunk("A-out");
-        assert_eq!(run.finish_step(0, ""), StepOutcome::Continue, "start step 2");
-        assert_eq!(run.step_index, 1);
-        assert_eq!(run.step_input, "A-out", "the next rule gets the answer");
-        assert!(run.running);
-        run.push_chunk("B-out");
-        assert_eq!(run.finish_step(0, ""), StepOutcome::Done { missing: 0, warn: false });
-        assert_eq!(run.answer, "B-out");
+        run.start(&AIRule::new("/tmp/r.md", "r"), "x");
+        assert_eq!(run.finish(&draft, polish::EXIT_UNCHANGED, ""), Ok(false));
+        run.start(&AIRule::new("/tmp/r.md", "r"), "x");
+        assert_eq!(run.finish(&draft, 1, "herdr not reachable\nmore"), Err("herdr not reachable".to_string()));
+        assert!(!run.running);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn run_state_cancel_and_strip_ansi() {
         let mut run = AIRunState::default();
-        run.start(vec![AIRule::new("/tmp/r.md", "r")], "hi", false);
+        run.start(&AIRule::new("/tmp/r.md", "r"), "hi");
         let gen = run.run_gen;
         run.cancel();
         assert!(!run.running);
@@ -1635,40 +1355,27 @@ mod tests {
     fn begin_run_validates_and_fills_state() {
         let mut m = AIWindowModel::default();
         assert!(m.begin_run("hi").is_err(), "no rules");
-
         m.rules = vec![AIRule::new("/tmp/r.md", "r")];
         assert!(m.begin_run("   ").is_err(), "empty input is rejected");
         assert_eq!(m.status_tone, AITone::Warning);
-
         assert!(m.begin_run("hello").is_ok());
         assert!(m.run.running);
         assert_eq!(m.input, "hello");
-        assert!(m.status.starts_with("Asking the on-device model"));
-
-        // Apple Intelligence unavailable short-circuits.
-        let mut off = AIWindowModel::default();
-        off.rules = vec![AIRule::new("/tmp/r.md", "r")];
-        off.set_available(false, "fm not found");
-        assert!(off.begin_run("hi").is_err());
-        assert_eq!(off.status, "fm not found");
-        assert_eq!(off.status_tone, AITone::Danger);
+        assert_eq!(m.status, ASKING);
     }
 
     #[cfg(unix)]
     #[test]
     fn start_run_validates_before_spawning() {
         let dir = temp_dir("start-run");
-        let script = fake_fm(&dir, "cat");
-        let mut m = model_with_fm(script.to_str().unwrap());
-
-        // empty input: no child, error, warning tone.
+        let script = fake_mdgen(&dir, "sleep 30");
+        let mut m = model_with_bin(script.to_str().unwrap(), &dir);
         assert!(m.start_run("   ").is_err());
         assert!(m.process.is_none(), "validation failure must not spawn");
         assert!(!m.run.running);
-
-        // valid input: the child is spawned and the run stays live for poll.
         assert!(m.start_run("hello").is_ok());
-        assert!(m.process.is_some(), "the fm child is spawned");
+        assert!(m.process.is_some(), "the mdgen child is spawned");
+        assert_eq!(std::fs::read_to_string(&m.draft).unwrap(), "hello\n", "the draft holds the input");
         assert!(m.run.running);
         m.cancel_run();
         assert!(m.process.is_none());
@@ -1677,13 +1384,14 @@ mod tests {
 
     #[test]
     fn start_run_reports_spawn_failure_in_status() {
-        let mut m = model_with_fm("/nonexistent/definitely-not-fm");
-        // a spawn failure is surfaced in the status, not as an Err.
+        let dir = temp_dir("spawn-fail");
+        let mut m = model_with_bin("/nonexistent/definitely-not-mdgen", &dir);
         assert!(m.start_run("hi").is_ok());
         assert!(!m.run.running);
         assert_eq!(m.status_tone, AITone::Danger);
-        assert!(m.status.starts_with("fm failed: couldn't start"));
+        assert!(m.status.starts_with("Polish failed: couldn't start"), "status: {:?}", m.status);
         assert!(m.process.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1745,20 +1453,20 @@ mod tests {
 
     // -- streaming (`spawn_part` / `poll_stream`) ---------------------------
 
-    fn model_with_fm(fm: &str) -> AIWindowModel {
+    fn model_with_bin(bin: &str, dir: &std::path::Path) -> AIWindowModel {
         let mut cfg = AIConfig::default();
-        cfg.entries.insert("fm-bin".to_string(), fm.to_string());
+        cfg.entries.insert("mdgen-bin".to_string(), bin.to_string());
         let mut m = AIWindowModel::new(cfg);
         m.rules = vec![AIRule::new("/tmp/r.md", "r")];
+        m.draft = dir.join("ai-view.md");
         m
     }
 
-    /// A fake `fm`: ignores its argv and echoes stdin (so the test doesn't
-    /// depend on the helper-supplied `respond --stream` argv, nor on `fm`).
+    /// A fake `mdgen`: `$2` is the draft file (`polish <file> …`).
     #[cfg(unix)]
-    fn fake_fm(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
+    fn fake_mdgen(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let script = dir.join("fake-fm.sh");
+        let script = dir.join("fake-mdgen.sh");
         std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         script
@@ -1777,21 +1485,18 @@ mod tests {
             q.push(StreamEvent::Chunk { gen, data: "cd".to_string() });
         }
         m.poll_stream();
-        assert_eq!(m.run.step_so_far(), "abcd", "matching chunks apply, stale dropped");
+        assert_eq!(m.run.reply, "abcd", "matching chunks apply, stale dropped");
         assert!(m.run.running, "no child → poll cannot finish the run");
     }
 
     #[cfg(unix)]
     #[test]
-    fn spawn_part_streams_to_completion() {
+    fn spawn_part_runs_to_completion() {
         let dir = temp_dir("stream");
-        let script = fake_fm(&dir, "cat");
-        let mut m = model_with_fm(script.to_str().unwrap());
-        assert!(m.begin_run("hello world").is_ok());
-        assert!(m.run.running);
-        m.spawn_part();
+        let script = fake_mdgen(&dir, "printf 'Hello world.\\n' > \"$2\"; echo 'Fixed casing.'");
+        let mut m = model_with_bin(script.to_str().unwrap(), &dir);
+        assert!(m.start_run("hello world").is_ok());
         assert!(m.process.is_some(), "the child is stored so it can be killed");
-
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while m.run.running && std::time::Instant::now() < deadline {
             m.poll_stream();
@@ -1799,40 +1504,36 @@ mod tests {
         }
         assert!(!m.run.running, "the run completes on its own (no blocking wait)");
         assert!(m.process.is_none(), "the child is released on completion");
-        assert!(
-            m.run.answer.contains("hello world"),
-            "streamed answer: {:?}",
-            m.run.answer
-        );
-        assert_eq!(m.status_tone, AITone::Dim);
-        assert!(m.status.starts_with("Done"), "status: {:?}", m.status);
+        assert_eq!(m.run.answer, "Hello world.");
+        assert!(m.status.starts_with("2 changes"), "status: {:?}", m.status);
+        assert!(m.status.ends_with("Fixed casing."), "status: {:?}", m.status);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[test]
-    fn spawn_failure_sets_danger_status() {
-        let mut m = model_with_fm("/nonexistent/definitely-not-fm");
-        assert!(m.begin_run("hi").is_ok());
-        assert!(m.run.running);
-        m.spawn_part();
-        assert!(!m.run.running, "a failed spawn must not leave the run live");
+    fn failed_run_sets_danger_status() {
+        let dir = temp_dir("fail");
+        let script = fake_mdgen(&dir, "echo 'herdr not reachable, is it running?' >&2; exit 1");
+        let mut m = model_with_bin(script.to_str().unwrap(), &dir);
+        assert!(m.start_run("hi").is_ok());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while m.run.running && std::time::Instant::now() < deadline {
+            m.poll_stream();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         assert_eq!(m.status_tone, AITone::Danger);
-        assert!(
-            m.status.starts_with("fm failed: couldn't start"),
-            "status: {:?}",
-            m.status
-        );
-        assert!(m.process.is_none());
+        assert_eq!(m.status, "Polish failed: herdr not reachable, is it running?");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[cfg(unix)]
     #[test]
     fn cancel_run_kills_the_child() {
         let dir = temp_dir("cancel");
-        let script = fake_fm(&dir, "sleep 30");
-        let mut m = model_with_fm(script.to_str().unwrap());
-        assert!(m.begin_run("hi").is_ok());
-        m.spawn_part();
+        let script = fake_mdgen(&dir, "sleep 30");
+        let mut m = model_with_bin(script.to_str().unwrap(), &dir);
+        assert!(m.start_run("hi").is_ok());
         assert!(m.process.is_some());
         m.cancel_run();
         assert!(!m.run.running);
@@ -1853,13 +1554,6 @@ mod tests {
         assert_eq!(diff_change_count("abc", "axc"), 1);
         // two edits separated by unchanged text → two change runs.
         assert_eq!(diff_change_count("one two three", "ONE two THREE"), 2);
-    }
-
-    #[test]
-    fn last_error_line_uses_final_nonblank_line() {
-        assert_eq!(last_error_line("warn\n\nboom\n", 2), "boom");
-        assert_eq!(last_error_line("\u{1b}[31mfail\u{1b}[0m", 7), "fail");
-        assert_eq!(last_error_line("", 3), "exit 3");
     }
 
     #[test]

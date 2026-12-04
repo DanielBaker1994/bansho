@@ -1,7 +1,7 @@
 //! The live AI view — the AppKit half of Swift's `AIWindow` (AIWindow.swift):
-//! the RULES sidebar, `AICommandLine` ("$ fm respond …"), `AIPipelineStrip`
-//! (the chained rule chips), the "Your text" / "Changes" panes with the mode
-//! segments + "⧉ Copy for …", and the footer (Run ⌃↩ · status · tokens).
+//! the RULES sidebar, `AICommandLine` ("$ mdgen polish …"), `AIPipelineStrip`
+//! (the rule chip), the "Your text" / "Changes" panes with the mode
+//! segments + "⧉ Copy for …", and the footer (Run ⌃↩ · status · where the agent is).
 //! The model stays in [`super::ai::AIWindowModel`].
 
 use crate::ui::sidebar::{SidebarEvent, SidebarModel};
@@ -42,8 +42,8 @@ pub struct AISnapshot {
     pub running: bool,
     pub status: String,
     pub tone: u8,
-    pub tokens: String,
-    pub tokens_warn: bool,
+    /// Right-aligned footer hint (where to watch the email agent).
+    pub hint: String,
     /// Set the input text (rule switch / restore) — `None` leaves it alone.
     pub set_input: Option<String>,
 }
@@ -595,8 +595,8 @@ mod appkit {
                     _ => c.text.with_alpha(0.85),
                 };
                 let tf = style::system_font(11.0, Weight::Regular);
-                let tw = style::text_size(&snap.tokens, &tf).0.min(rbox.max_x() * 0.4);
-                style::draw_text_right(&snap.tokens, Rect::new(rbox.max_x() - tw - 2.0, fy + 6.0, tw + 2.0, 16.0), &tf, if snap.tokens_warn { c.tone(PopupTone::Warning) } else { c.dim });
+                let tw = style::text_size(&snap.hint, &tf).0.min(rbox.max_x() * 0.4);
+                style::draw_text_right(&snap.hint, Rect::new(rbox.max_x() - tw - 2.0, fy + 6.0, tw + 2.0, 16.0), &tf, c.dim);
                 let sx = r.max_x() + if snap.running { 32.0 } else { 10.0 };
                 style::draw_text_left(&snap.status, Rect::new(sx, fy + 6.0, (rbox.max_x() - tw - 12.0 - sx).max(0.0), 16.0), &style::system_font(11.5, Weight::Regular), tone);
             }

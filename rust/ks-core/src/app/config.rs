@@ -753,7 +753,6 @@ pub const CONFIG_NUMBER_KEYS: &[(&str, f64, f64)] = &[
     ("esc-close", 0.0, 20.0),
     ("dashboard-refresh", 2.0, 3600.0),
     ("split", 0.2, 0.8),
-    ("context-tokens", 512.0, 1_000_000.0),
     ("focus-loss-delay", 0.0, 5.0),
     ("contrast-opacity", 0.0, 255.0),
     ("jpeg-quality", 1.0, 100.0),

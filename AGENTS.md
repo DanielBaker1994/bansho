@@ -113,7 +113,7 @@ the new copy's requirement differs from the one it replaces. Don't export `MACOS
 runs the Python suites with no case of their own (`test_jira_poll.py`,
 `test_confluence.py`, `test_notifications.py`) plus
 the whole cargo workspace; module cases map to `cargo test -p ws-rs -p ks-core <module>`
-(`filter`, `paths`, `screenshot`, `ansi`, `prose` (= `engines::ai_format`), `panes`,
+(`filter`, `paths`, `screenshot`, `ansi`, `prose` (= `engines::ai_format`), `polish` (the email-agent engine + AI view runs), `panes`,
 `vim-keys`, `recent`, `helper-client`),
 the rest are Python (`config`, `fileops`, `jsonmgr`, `helper` (Python ≥ 3.11,
 `WS_PYTHON`), `settings`, `jira-*`, `confluence-*`,
@@ -245,13 +245,15 @@ gitignored.
   - `ui/` — every UI-framework module except `shared_window.rs` and
     `jira_setup.rs` (popup, popup_keys, theme, chrome, style, list_panel,
     view_base, toast, menu_kit, preview_ring, sidebar, field, ...).
-  - `views/` — `switcher`, `tools`, `paths`, `screenshot`, `files`,
+  - `views/` — `switcher`, `tools`, `paths`, `screenshot`, `polish_selection` (Hyper+E: Cmd+C, polish,
+    paste back as HTML + RTF + markdown via `platform::keys`, needs Accessibility), `files`,
     `files_view`, `file_popup`, and **`files_actions`**: the one
     implementation of every file-browser action (menus, sheets, clipboard,
     trash, rename, clicks, Finder keys) for BOTH the main Files view and the
     quick agent's Find Recent Files, via the `FilesHost` trait. Never copy an
     action into `host.rs` or `quick.rs` (they were ~1,300 drifted lines apart).
-  - `engines/` — config_text, file_ops, list_filter, pane_shot, path_shelf,
+  - `engines/` — config_text, file_ops, list_filter, pane_shot, path_shelf, **polish** (the herdr agent
+    `email` via dotfiles `mdgen polish`: one engine for the AI view AND Hyper+E, rule 7),
     recent_files, screenshot_annotations/text, switcher_status, text_edit_keys,
     ansi_render. `panes/` — pane_nav, pane_geometry, vim_keys, vim_search.
   - **Hooks** (`app::hooks`): `set_reveal_hook` / `reveal_in_files`,
@@ -283,7 +285,7 @@ gitignored.
   - `views/` — `jira.rs`, `pane_find.rs` (jira-jump + `/` pane finder),
     `confluence.rs`, `ai.rs`, `setup.rs`
     (`AppInstall` + setup UI), the jira/confluence/ai views.
-  - `engines/` — ai_format only.
+  - `engines/` — ai_format only (AI-view rules + rich-text copy; the engine is ks-core `engines::polish`).
 - `ws-helpers` — `dock_badges` AX helper (run by
   `notify/notify_poll.py`).
 
@@ -295,7 +297,7 @@ Stable anchors: `SwitcherController`, `ControllerInner`, `state_with_registry`,
 
 - `pylib/` — engines + codecs: `helper/` (the JSON-lines worker), `jsonmgr.py`,
   `config_text.py` (the commands.toml codec), `file_ops`,
-  `ai_format`, `shelf`,
+  `ai_format` (pandoc + Outlook styling for the AI view's copy), `shelf`,
   `status`, `ignore_rules`, `jira_*` / `confluence_*` glue,
   plus the shipped JSON homes. `text_table/` is standalone (no helper protocol):
   `python3 -m text_table IN OUT --format outlook --fallback-out FB --meta M` —
@@ -397,7 +399,7 @@ path for Hyper+X, Recents and Files); socket replies wait for it (`ocr_pending`)
 our marker `bansho-ocr-accurate`); then every process loads it in ~150 ms. Until then Copy Text reads with
 Live Text (`bin/ks-livetext.swift`, VisionKit is Swift-only; built into `Resources/bin` by
 `build-app.sh`), and `.fast` only if that fails. `lastOutput.engine` says which read it.
-**Hyper+S / Hyper+X live in the quick agent** (below), not in the main
+**Hyper+S / Hyper+X / Hyper+E live in the quick agent** (below), not in the main
 daemon; the main daemon keeps `show` / `do:` / `screenshot` on its own socket
 for in-window use and tests. The rules in this paragraph apply to both.
 **Hyper+S never activates bansho.** The palette and every popup it opens
@@ -446,10 +448,11 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   holding the lock just delivers its action and exits (`open -n` starts a
   second process).
 - **Hotkeys (no AeroSpace, no shell)**: the agent registers Hyper+S (palette),
-  Hyper+X (screenshot) and Hyper+/ (ws-settings) itself with Carbon
+  Hyper+X (screenshot), Hyper+/ (ws-settings) and Hyper+E (polish the selection;
+  its synthesized Cmd+C/Cmd+V need Accessibility) itself with Carbon
   `RegisterEventHotKey` (`platform::global_hotkey`, no Accessibility grant):
   a press lands in its run loop, ~5 ms to shown. Keys: `[app]
-  quick-hotkey-palette|-screenshot|-settings` (missing = default, empty = off,
+  quick-hotkey-palette|-screenshot|-settings|-polish` (missing = default, empty = off,
   validated by `config_value_problem`; read at agent start). The log says
   `hotkey hyper+s registered` or why not (-9878 = another app holds the key).
   No agent = no hotkeys, hence KeepAlive below.

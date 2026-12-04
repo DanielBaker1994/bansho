@@ -40,7 +40,6 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _HOMES = {
     "pylib/paths": "pylib/paths.json",
     "pylib/shelf": "pylib/shelf.json",
-    "pylib/ai_format": "pylib/ai_format.json",
     "jira/defaults": "jira/defaults.json",
     "confluence/defaults": "confluence/defaults.json",
     "notify/defaults": "notify/defaults.json",

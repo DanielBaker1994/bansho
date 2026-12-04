@@ -1,11 +1,10 @@
-//! Port of `AIFormat.swift` — facade over `pylib/ai_format.py`.
-//!
-//! Everything here forwards to the `ai.*` helper methods. The AppKit-only
+//! The AI view's rules and rich-text copy. The engine is `ks_core::engines::polish` (the herdr agent
+//! `email`); `RichText` forwards to `pylib/ai_format.py` (pandoc + Outlook styling). The AppKit-only
 //! pieces of `RichText` (`rtf` / `copy`) are implemented on macOS behind
 //! `#[cfg(target_os = "macos")]` and fall back to no-ops elsewhere.
 
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,12 +105,6 @@ pub fn ai_setting(key: &str, fallback: &str) -> String {
     } else {
         value
     }
-}
-
-pub fn ai_number(key: &str, fallback: f64) -> f64 {
-    ai_section_value(key)
-        .and_then(|s| s.parse::<f64>().ok())
-        .unwrap_or(fallback)
 }
 
 use ks_core::app::pathfmt::expand_tilde;
@@ -262,126 +255,19 @@ impl RichText {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CodeGuard {
-    pub text: String,
-    pub codes: Vec<String>,
-}
-
-impl CodeGuard {
-    pub fn new(s: &str) -> Self {
-        match ai_box("ai.code_guard", json!({"text": s}), 60) {
-            Some(boxed) => {
-                let text = boxed
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| s.to_string());
-                let codes = boxed
-                    .get("codes")
-                    .and_then(Value::as_array)
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                CodeGuard { text, codes }
-            }
-            None => CodeGuard {
-                text: s.to_string(),
-                codes: Vec::new(),
-            },
-        }
-    }
-
-    pub fn restore(&self, s: &str) -> (String, i64) {
-        let params = json!({"codes": self.codes, "s": s});
-        match ai_box("ai.code_restore", params, 60) {
-            Some(boxed) => (
-                boxed
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| s.to_string()),
-                boxed.get("missing").and_then(Value::as_i64).unwrap_or(0),
-            ),
-            None => (s.to_string(), 0),
-        }
-    }
-}
-
-pub struct TokenBudget;
-
-impl TokenBudget {
-    pub fn context() -> i64 {
-        std::cmp::max(512, ai_number("context-tokens", 4096.0) as i64)
-    }
-
-    pub fn estimate(s: &str) -> i64 {
-        if let Some(n) = ai_box("ai.estimate", json!({"s": s}), 60)
-            .and_then(|b| b.get("tokens").and_then(Value::as_i64))
-        {
-            return n;
-        }
-        (s.as_bytes().len() as f64 / 3.2).ceil() as i64
-    }
-
-    pub fn part_budget(instructions: &str) -> i64 {
-        let params = json!({"instructions": instructions, "context": Self::context()});
-        ai_box("ai.part_budget", params, 60)
-            .and_then(|b| b.get("budget").and_then(Value::as_i64))
-            .unwrap_or(200)
-    }
-
-    pub fn parts(s: &str, budget: i64) -> Vec<String> {
-        let params = json!({"s": s, "budget": budget});
-        ai_box("ai.parts", params, 60)
-            .and_then(|b| {
-                b.get("parts").and_then(Value::as_array).map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect()
-                })
-            })
-            .unwrap_or_else(|| vec![s.to_string()])
-    }
-}
-
-pub struct AnswerCleanup;
-
-impl AnswerCleanup {
-    pub fn unwrap_fence(s: &str) -> String {
-        ai_string("ai.unwrap_fence", json!({"s": s}), "text", 60).unwrap_or_else(|| s.to_string())
-    }
-}
-
+/// One AI-view rule: a `.md` file in `[ai] rules-dir`. Frontmatter `name`, `output` (diff | plain),
+/// `placeholder`, `selection` (true = a reply / chat snippet: no subject, greeting or sign-off); the body
+/// is an optional note for the email agent ("layout only, keep every word"). The agent's own rules
+/// live in dotfiles (markdown_generator/email_agent/CLAUDE.md).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AIRule {
     pub path: String,
     pub name: String,
     pub output: String,
     pub placeholder: String,
-    pub flags: Vec<String>,
-    pub instructions: String,
+    pub selection: bool,
+    pub note: String,
     pub warnings: Vec<String>,
-    pub protect_code_set: Option<bool>,
-    pub chunk_set: Option<bool>,
-    pub prompt: String,
-    pub then: String,
-    pub keep_words: bool,
-    pub csv_tables: bool,
-}
-
-fn str_vec(value: Option<&Value>) -> Vec<String> {
-    value
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 impl AIRule {
@@ -389,17 +275,11 @@ impl AIRule {
         AIRule {
             path: path.to_string(),
             name: name.to_string(),
-            output: "plain".to_string(),
+            output: "diff".to_string(),
             placeholder: String::new(),
-            flags: Vec::new(),
-            instructions: String::new(),
+            selection: false,
+            note: String::new(),
             warnings: Vec::new(),
-            protect_code_set: None,
-            chunk_set: None,
-            prompt: String::new(),
-            then: String::new(),
-            keep_words: false,
-            csv_tables: false,
         }
     }
 
@@ -414,156 +294,55 @@ impl AIRule {
         self.output == "diff"
     }
 
-    pub fn protect_code(&self) -> bool {
-        self.protect_code_set.unwrap_or(true)
-    }
-
-    pub fn chunk(&self) -> bool {
-        self.chunk_set.unwrap_or_else(|| self.diff())
-    }
-
-    pub fn to_json(&self) -> Value {
-        json!({
-            "path": self.path,
-            "name": self.name,
-            "output": self.output,
-            "placeholder": self.placeholder,
-            "flags": self.flags,
-            "instructions": self.instructions,
-            "warnings": self.warnings,
-            "protectCodeSet": self.protect_code_set,
-            "chunkSet": self.chunk_set,
-            "prompt": self.prompt,
-            "then": self.then,
-            "keepWords": self.keep_words,
-            "csvTables": self.csv_tables,
-        })
-    }
-
-    pub fn from_json(json: &Value) -> Self {
-        AIRule {
-            path: json.get("path").and_then(Value::as_str).unwrap_or("").to_string(),
-            name: json.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
-            output: json
-                .get("output")
-                .and_then(Value::as_str)
-                .unwrap_or("plain")
-                .to_string(),
-            placeholder: json
-                .get("placeholder")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-            flags: str_vec(json.get("flags")),
-            instructions: json
-                .get("instructions")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-            warnings: str_vec(json.get("warnings")),
-            protect_code_set: json.get("protectCodeSet").and_then(Value::as_bool),
-            chunk_set: json.get("chunkSet").and_then(Value::as_bool),
-            prompt: json.get("prompt").and_then(Value::as_str).unwrap_or("").to_string(),
-            then: json.get("then").and_then(Value::as_str).unwrap_or("").to_string(),
-            keep_words: json.get("keepWords").and_then(Value::as_bool).unwrap_or(false),
-            csv_tables: json.get("csvTables").and_then(Value::as_bool).unwrap_or(false),
+    /// Parse a rule file's text (`---` frontmatter, `#` comment lines, then the note).
+    pub fn parse(path: &str, text: &str) -> AIRule {
+        let stem = Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut rule = AIRule::new(path, &stem);
+        let mut lines = text.lines();
+        let mut body: Vec<&str> = Vec::new();
+        if text.trim_start().starts_with("---") {
+            lines.next();
+            let mut unknown = Vec::new();
+            for l in lines.by_ref() {
+                let t = l.trim();
+                if t == "---" {
+                    break;
+                }
+                if t.is_empty() || t.starts_with('#') {
+                    continue;
+                }
+                let Some((k, v)) = t.split_once(':') else { continue };
+                let v = v.trim().trim_matches('"').to_string();
+                match k.trim() {
+                    "name" if !v.is_empty() => rule.name = v,
+                    "output" => rule.output = if v == "plain" { "plain".into() } else { "diff".into() },
+                    "placeholder" => rule.placeholder = v,
+                    "selection" => rule.selection = v == "true",
+                    other => unknown.push(other.to_string()),
+                }
+            }
+            if !unknown.is_empty() {
+                rule.warnings.push(format!("ignored: {} (old fm rule?)", unknown.join(", ")));
+            }
         }
+        body.extend(lines);
+        rule.note = body.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        rule
     }
 
     pub fn load(path: &str) -> AIRule {
-        let params = json!({"path": path});
-        match ai_box("ai.rule_load", params, 60).and_then(|b| b.get("rule").cloned()) {
-            Some(rule) => AIRule::from_json(&rule),
-            None => {
-                let name = Path::new(path)
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                AIRule::new(path, &name)
-            }
-        }
+        AIRule::parse(path, &std::fs::read_to_string(path).unwrap_or_default())
     }
 
-    pub fn chain(first: &AIRule) -> Vec<AIRule> {
-        let params = json!({"path": first.path});
-        match ai_box("ai.rule_chain", params, 60)
-            .and_then(|b| b.get("rules").and_then(Value::as_array).map(|a| a.to_vec()))
-        {
-            Some(rules) => rules.iter().map(AIRule::from_json).collect(),
-            None => vec![first.clone()],
-        }
-    }
-
-    // Swift exposes a method `instructions(guarded:)` beside the stored
-    // property `instructions`; Rust can't share the name, hence `_for`.
-    pub fn instructions_for(&self, guarded: bool) -> String {
-        let params = json!({"rule": self.to_json(), "guarded": guarded});
-        ai_string("ai.rule_instructions", params, "text", 60)
-            .unwrap_or_else(|| self.instructions.clone())
-    }
-
-    pub fn wrap(&self, text: &str) -> String {
-        let params = json!({"rule": self.to_json(), "text": text});
-        ai_string("ai.rule_wrap", params, "text", 60).unwrap_or_else(|| text.to_string())
-    }
-
-    pub fn prepare(&self, text: &str) -> String {
-        let params = json!({"rule": self.to_json(), "text": text});
-        ai_string("ai.rule_prepare", params, "text", 60).unwrap_or_else(|| text.to_string())
-    }
-
-    pub fn accept(&self, input: &str, answer: &str) -> (String, Option<String>) {
-        let params = json!({"rule": self.to_json(), "input": input, "answer": answer});
-        match ai_box("ai.rule_accept", params, 60) {
-            Some(boxed) => (
-                boxed
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .unwrap_or_else(|| answer.to_string()),
-                boxed.get("note").and_then(Value::as_str).map(str::to_string),
-            ),
-            None => (answer.to_string(), None),
-        }
-    }
-
-    pub fn arguments(&self, guarded: bool) -> Vec<String> {
-        let params = json!({"rule": self.to_json(), "guarded": guarded});
-        ai_box("ai.rule_arguments", params, 60)
-            .and_then(|b| {
-                b.get("args").and_then(Value::as_array).map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect()
-                })
-            })
-            .unwrap_or_default()
-    }
-
-    pub fn preview(&self) -> String {
-        let params = json!({"rule": self.to_json()});
-        ai_string("ai.rule_preview", params, "text", 60).unwrap_or_default()
-    }
-
-    pub fn runnable(&self, input: &str) -> String {
-        let params = json!({"rule": self.to_json(), "input": input});
-        ai_string("ai.rule_runnable", params, "text", 60).unwrap_or_default()
+    /// What `mdgen polish` is asked for this rule.
+    pub fn request(&self) -> ks_core::engines::polish::PolishRequest {
+        ks_core::engines::polish::PolishRequest { selection: self.selection, note: self.note.clone() }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn helper_ready() -> bool {
-        let lib = format!("{}/../../pylib", env!("CARGO_MANIFEST_DIR"));
-        if !crate::app::python_helper::lib_has_helper(&lib) {
-            return false;
-        }
-        let h = crate::app::python_helper::PythonHelper::shared();
-        h.configure(&lib);
-        h.call_default("ping", json!({})).is_ok()
-    }
 
     #[test]
     fn pane_mode_shape() {
@@ -579,27 +358,19 @@ mod tests {
     }
 
     #[test]
-    fn airule_json_round_trip_and_defaults() {
-        let rule = AIRule::from_json(&json!({
-            "path": "/r/a.md", "name": "a", "output": "diff",
-            "flags": ["--greedy"], "protectCodeSet": false, "keepWords": true
-        }));
-        assert_eq!(rule.file(), "a.md");
-        assert!(rule.diff());
-        assert!(!rule.protect_code());
-        assert!(rule.chunk());
-        assert!(rule.keep_words);
-        assert_eq!(rule.to_json().get("name").unwrap(), "a");
-
-        let plain = AIRule::new("/r/b.md", "b");
-        assert!(plain.protect_code());
-        assert!(!plain.chunk());
-    }
-
-    #[test]
-    fn estimate_short_ascii() {
-        // ceil(4 / 3.2) == 2 via the helper or its fallback.
-        assert_eq!(TokenBudget::estimate("abcd"), 2);
+    fn airule_parse() {
+        let r = AIRule::parse(
+            "/r/fmt.md",
+            "---\n# comment\nname: Markdown Format\noutput: diff\nselection: true\ngreedy: true\n---\nLayout only,\nkeep every word.\n",
+        );
+        assert_eq!(r.file(), "fmt.md");
+        assert_eq!(r.name, "Markdown Format");
+        assert!(r.diff() && r.selection);
+        assert_eq!(r.note, "Layout only, keep every word.");
+        assert_eq!(r.warnings, vec!["ignored: greedy (old fm rule?)".to_string()]);
+        let bare = AIRule::parse("/r/plain-note.md", "just a note");
+        assert_eq!((bare.name.as_str(), bare.note.as_str(), bare.diff()), ("plain-note", "just a note", true));
+        assert_eq!(bare.request().note, "just a note");
     }
 
     /// `RichText::rtf` builds an RTF document from the HTML wrapper. The

@@ -30,7 +30,7 @@ OUT="$(bash "$SETUP" app "$APP")"
 t "setup-home app succeeds" grep -q '^result=ok' <<<"$OUT"
 t "commands.toml is a real file in the home" real_file "$WSH/commands.toml"
 t "no personal note paths in the default" bash -c "! grep -q 'ZimaSetup\|fake.json' '$WSH/commands.toml'"
-t "rules seeded" real_file "$WSH/rules/grammar-check.md"
+t "rules seeded" real_file "$WSH/rules/email-polish.md"
 t "configs are copies, not links into the app" real_file "$WSH/config/paths.ignore"
 t "bin resolves into the bundle" is_link_to "$WSH/bin" "$APP/Contents/Resources/bin"
 t "jira resolves into the bundle" test -f "$WSH/jira/jira_poll.py"
@@ -58,18 +58,18 @@ t "links heal" test -f "$WSH/bin/setup-home.sh"
 t "marker follows the app" grep -q "^app=$APP\$" "$WSH/.install"
 
 echo "new version: seeded files"
-echo "my own line" >> "$WSH/rules/grammar-check.md"
-rm "$WSH/rules/ask.md"
+echo "my own line" >> "$WSH/rules/email-polish.md"
+rm "$WSH/rules/reply.md"
 RES="$APP/Contents/Resources"
-echo "# new default" >> "$RES/rules/grammar-check.md"
+echo "# new default" >> "$RES/rules/email-polish.md"
 echo "# new default" >> "$RES/rules/markdown-format.md"
 sed -i '' 's/^APP_VERSION=.*/APP_VERSION="9.9.9"/' "$RES/install.conf"
 OUT="$(bash "$SETUP" app "$APP")"
-t "edited rule kept" grep -q 'my own line' "$WSH/rules/grammar-check.md"
-t "its new default written beside it" grep -q 'new default' "$WSH/rules/grammar-check.md.new"
-t "reported to the caller" grep -q '^new=.*grammar-check.md.new' <<<"$OUT"
+t "edited rule kept" grep -q 'my own line' "$WSH/rules/email-polish.md"
+t "its new default written beside it" grep -q 'new default' "$WSH/rules/email-polish.md.new"
+t "reported to the caller" grep -q '^new=.*email-polish.md.new' <<<"$OUT"
 t "untouched rule follows the default" grep -q 'new default' "$WSH/rules/markdown-format.md"
-t "deleted rule stays deleted" test ! -e "$WSH/rules/ask.md"
+t "deleted rule stays deleted" test ! -e "$WSH/rules/reply.md"
 
 echo "commands.toml is app-owned"
 LOCAL="$HOME/external/bansho"
@@ -103,19 +103,19 @@ t "helpers precompiled into the cache" test -x "$HOME/Library/Caches/bansho/help
 t "symlinks --check passes" env WS_LINK_ROOT="$WSH" bash "$RES/symlinks.sh" --check
 
 echo "preflight"
-sed -i '' 's|^fm-bin *=.*|fm-bin = "/nonexistent/fm"|' "$WSH/commands.toml"
+sed -i '' 's|^mdgen-bin *=.*|mdgen-bin = "/nonexistent/mdgen"|' "$WSH/commands.toml"
 JSON="$(bash "$RES/bin/preflight.sh" --json --mode app --app "$APP")"; RC=$?
 t "valid JSON" python3 -c 'import json,sys; json.loads(sys.argv[1])' "$JSON"
-t "missing Apple model is a warning" python3 -c '
+t "missing email agent is a warning" python3 -c '
 import json, sys
-c = {x["id"]: x for x in json.loads(sys.argv[1])["checks"]}["apple-model"]
+c = {x["id"]: x for x in json.loads(sys.argv[1])["checks"]}["email-agent"]
 assert c["ok"] is False and c["level"] == "warn" and "AI view" in c["fix"]' "$JSON"
 t "and does not fail the preflight" python3 -c '
 import json, sys
 d = json.loads(sys.argv[1])
 bad = [x["id"] for x in d["checks"] if x["level"] == "required" and not x["ok"]]
 assert (int(sys.argv[2]) == 0) == (not bad)
-assert "apple-model" not in bad' "$JSON" "$RC"
+assert "email-agent" not in bad' "$JSON" "$RC"
 JSON="$(bash "$RES/bin/preflight.sh" --json --mode app --app "/Volumes/ws/$APP_NAME.app")"
 t "running from the disk image is required-failed" python3 -c '
 import json, sys

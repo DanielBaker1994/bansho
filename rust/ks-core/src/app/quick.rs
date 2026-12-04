@@ -2060,7 +2060,7 @@ mod appkit {
     /// lands in this run loop with no hotkey daemon, shell or client process.
     fn install_hotkeys(app: &HashMap<String, String>) {
         use crate::platform::global_hotkey;
-        let binds: [(&str, &str, Box<dyn Fn()>); 3] = [
+        let binds: [(&str, &str, Box<dyn Fn()>); 4] = [
             (
                 "quick-hotkey-palette",
                 "hyper+s",
@@ -2078,6 +2078,14 @@ mod appkit {
                 }),
             ),
             ("quick-hotkey-settings", "hyper+/", Box::new(|| with_ui(|ui| ui.open_settings()))),
+            (
+                "quick-hotkey-polish",
+                "hyper+e",
+                Box::new(|| {
+                    crate::app::logging::note_recv("polish");
+                    crate::views::polish_selection::polish_selection();
+                }),
+            ),
         ];
         for (key, default, callback) in binds {
             let spec = app.get(key).map(|v| v.trim().to_string()).unwrap_or_else(|| default.to_string());

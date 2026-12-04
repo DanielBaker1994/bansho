@@ -7,3 +7,5 @@ pub mod files_view;
 pub mod file_popup;
 pub mod paths;
 pub mod screenshot;
+#[cfg(target_os = "macos")]
+pub mod polish_selection;

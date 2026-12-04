@@ -3039,10 +3039,6 @@ mod daemon_ui {
         model: crate::views::ai::AIWindowModel,
         view: Retained<crate::views::ai_view::AIView>,
         command: String,
-        tokens: String,
-        tokens_warn: bool,
-        token_due: Option<f64>,
-        token_gen: u64,
         was_running: bool,
         set_input: Option<String>,
     }
@@ -5658,14 +5654,12 @@ return Some(true)
                 model,
                 view,
                 command: String::new(),
-                tokens: String::new(),
-                tokens_warn: false,
-                token_due: Some(now_secs()),
-                token_gen: 0,
                 was_running: false,
                 set_input: Some(input),
             };
             a.model.render_answer();
+            a.command = ai_command_text(&a);
+            ai_set_ready(&mut a);
             let snap = ai_snapshot(&mut a);
             a.view.apply(snap);
             let weak = objc2::rc::Weak::from_retained(&self.retain());
@@ -5674,73 +5668,21 @@ return Some(true)
                     ui.ai_event(ev);
                 }
             }));
-            // build_ai runs inside the state borrow (content_for), so the
-            // no-rules text is set here, not through ai_surface (which
-            // re-borrows and panicked on a fresh home with no rules).
-            match a.model.rule().cloned() {
-                Some(r) => self.ai_refresh_command_for(Some(r)),
-                None => a.command = format!("no rules in {} — press + to make one", a.model.rules_dir()),
-            }
-            // `checkAvailable()`.
-            let bin = a.model.config.fm_bin();
-            std::thread::spawn(move || {
-                let res = if !std::path::Path::new(&bin).exists() {
-                    (false, format!("fm not found at {bin} ([ai] fm-bin) — it ships with macOS 26+"))
-                } else {
-                    match std::process::Command::new(&bin).arg("available").output() {
-                        Ok(o) => {
-                            let line = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).trim().to_string();
-                            let low = line.to_lowercase();
-                            let ok = o.status.success() && !low.contains("not ") && !low.contains("unavailable");
-                            (ok, if ok { String::new() } else { format!("Apple Intelligence unavailable: {}", if line.is_empty() { "fm available failed".into() } else { line }) })
-                        }
-                        Err(e) => (false, format!("fm available: {e}")),
-                    }
-                };
-                on_ui(move |ui| {
-                    ui.ai_surface(|a| {
-                        a.model.set_available(res.0, &res.1);
-                        if !res.0 {
-                            a.model.set_status(res.1.clone(), crate::views::ai::AITone::Danger);
-                        } else if !a.model.is_running() && a.model.run.answer.is_empty() {
-                            ai_set_ready(a);
-                        }
-                        a.token_due = Some(now_secs());
-                    });
-                });
-            });
             a
         }
 
-        /// The command line text (`r.preview` — a helper call, off-main).
-        fn ai_refresh_command_for(&self, rule: Option<crate::engines::ai_format::AIRule>) {
-            let Some(r) = rule else {
-                self.ai_surface(|a| {
-                    a.command = format!("no rules in {} — press + to make one", a.model.rules_dir());
-                });
-                return;
-            };
-            let file = r.file();
-            std::thread::spawn(move || {
-                let text = r.preview();
-                on_ui(move |ui| {
-                    ui.ai_surface(|a| {
-                        if a.model.rule().map(|x| x.file()) == Some(file) {
-                            a.command = text;
-                        }
-                    });
-                });
-            });
+        /// The command line text: the `mdgen polish` call the selected rule makes.
+        fn ai_refresh_command(&self) {
+            self.ai_surface(|a| a.command = ai_command_text(a));
         }
 
         fn ai_select(&self, i: usize) {
-            let rule = self.ai_surface(|a| {
+            self.ai_surface(|a| {
                 if let Some(r) = a.model.rule() {
                     defaults_set_string(&format!("aiInput.{}", r.file()), &a.view.input_text());
                 }
                 a.model.select(i);
-                let r = a.model.rule().cloned();
-                if let Some(r) = &r {
+                if let Some(r) = a.model.rule().cloned() {
                     defaults_set_string("aiRule", &r.file());
                     let input = defaults_string(&format!("aiInput.{}", r.file())).unwrap_or_default();
                     a.model.input = input.clone();
@@ -5749,13 +5691,8 @@ return Some(true)
                     a.model.render_answer();
                     ai_set_ready(a);
                 }
-                a.command.clear();
-                a.token_due = Some(now_secs());
-                r
             });
-            if let Some(r) = rule {
-                self.ai_refresh_command_for(r);
-            }
+            self.ai_refresh_command();
             self.ai_focus_input();
         }
 
@@ -5774,7 +5711,7 @@ return Some(true)
             let Some(window) = self.ivars().state.borrow().as_ref().map(|st| st.window.clone()) else { return };
             let home = std::env::var("HOME").unwrap_or_default();
             let info = format!(
-                "A rule is a .md file in {}: frontmatter for the fm options, then the instructions.",
+                "A rule is a .md file in {}: frontmatter (name, output, placeholder, selection), then an optional note for the email agent.",
                 dir.replacen(&home, "~", 1)
             );
             let initial = source.as_ref().map(|r| format!("{} copy", r.name)).unwrap_or_default();
@@ -5783,7 +5720,7 @@ return Some(true)
                 &window,
                 if source.is_none() { "New Rule" } else { "Duplicate Rule" },
                 &info,
-                vec![FormRow::new("Name", &initial, "Summarize, Rewrite formally, Explain…")],
+                vec![FormRow::new("Name", &initial, "Shorter, More formal, Reply…")],
                 "Create",
                 move |vals| {
                     let (Some(v), Some(ui)) = (vals, weak.load()) else { return };
@@ -5912,7 +5849,6 @@ return Some(true)
                             defaults_set_string(&format!("aiInput.{}", r.file()), &text);
                         }
                         a.model.input = text;
-                        a.token_due = Some(now_secs() + 0.6);
                     });
                 }
                 E::Mode(i) => {
@@ -5953,26 +5889,20 @@ return Some(true)
                     });
                 }
                 E::CopyCommand => {
-                    let job = self.ai_surface(|a| (a.model.rule().cloned(), a.view.input_text()));
-                    if let Some((Some(r), input)) = job {
-                        std::thread::spawn(move || {
-                            let cmd = r.runnable(&input);
-                            on_ui(move |ui| {
-                                copy_text_to_pasteboard(&cmd);
-                                ui.ai_surface(|a| a.model.set_status("Copied the command", crate::views::ai::AITone::Success));
-                            });
-                        });
-                    }
+                    self.ai_surface(|a| {
+                        copy_text_to_pasteboard(&ai_command_text(a));
+                        a.model.set_status("Copied the command", crate::views::ai::AITone::Success);
+                    });
                 }
             }
         }
 
-        /// Drain tick: stream the run, and count tokens when due.
+        /// Drain tick: advance the run in flight.
         fn poll_ai(&self) {
-            let (running, due) = {
+            let running = {
                 let state = self.ivars().state.borrow();
                 let Some(a) = state.as_ref().and_then(|st| st.ai.as_ref()) else { return };
-                (a.model.is_running() || a.was_running, a.token_due.is_some_and(|t| now_secs() >= t))
+                a.model.is_running() || a.was_running
             };
             if running {
                 self.ai_surface(|a| {
@@ -5984,78 +5914,6 @@ return Some(true)
                     a.was_running = now_running;
                 });
             }
-            if due {
-                self.ai_count_tokens();
-            }
-        }
-
-        /// `countTokens()` — `fm count-tokens -q [-i instructions]` off-main.
-        fn ai_count_tokens(&self) {
-            use crate::engines::ai_format::{CodeGuard, TokenBudget};
-            let job = self.ai_surface(|a| {
-                a.token_due = None;
-                if a.model.available == Some(false) {
-                    a.tokens.clear();
-                    return None;
-                }
-                let r = a.model.rule()?.clone();
-                let text = a.view.input_text().trim().to_string();
-                if text.is_empty() {
-                    a.tokens.clear();
-                    return None;
-                }
-                let g = r.protect_code().then(|| CodeGuard::new(&text));
-                let guarded = g.as_ref().is_some_and(|g| !g.codes.is_empty());
-                let send = r.wrap(&r.prepare(if guarded { &g.as_ref().unwrap().text } else { &text }));
-                let instr = r.instructions_for(guarded);
-                let parts = if r.chunk() { TokenBudget::parts(&send, TokenBudget::part_budget(&instr)).len() } else { 1 };
-                a.token_gen += 1;
-                let codes = g.as_ref().map_or(0, |g| g.codes.len());
-                Some((a.model.config.fm_bin(), send, instr, a.token_gen, parts, codes, guarded))
-            });
-            let Some(Some((bin, send, instr, gen, parts, codes, guarded))) = job else { return };
-            std::thread::spawn(move || {
-                use std::io::Write;
-                let mut cmd = std::process::Command::new(&bin);
-                cmd.arg("count-tokens").arg("-q");
-                if !instr.is_empty() {
-                    cmd.arg("-i").arg(&instr);
-                }
-                let out = cmd
-                    .stdin(std::process::Stdio::piped())
-                    .stdout(std::process::Stdio::piped())
-                    .stderr(std::process::Stdio::piped())
-                    .spawn()
-                    .and_then(|mut c| {
-                        if let Some(mut si) = c.stdin.take() {
-                            let _ = si.write_all(send.as_bytes());
-                        }
-                        c.wait_with_output()
-                    });
-                let n = out.ok().filter(|o| o.status.success()).and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<i64>().ok());
-                on_ui(move |ui| {
-                    ui.ai_surface(|a| {
-                        if a.token_gen != gen {
-                            return;
-                        }
-                        let Some(n) = n else {
-                            a.tokens.clear();
-                            return;
-                        };
-                        let ctx = TokenBudget::context();
-                        let need = n + (n - TokenBudget::estimate(&instr));
-                        let mut s = format!("{n} / {ctx} tokens");
-                        if guarded {
-                            s.push_str(&format!(" · {codes} code kept out"));
-                        }
-                        if parts > 1 {
-                            s.push_str(&format!(" · runs in {parts} parts"));
-                        }
-                        a.tokens = s;
-                        a.tokens_warn = need > ctx && parts == 1;
-                    });
-                });
-            });
         }
 
         /// Run `f` on the Confluence state, then push a fresh snapshot.
@@ -9988,7 +9846,7 @@ return Some(true)
 
     // -- pasteboard / open helpers for the paths shelf (`do:paths:return`) ----
 
-    const AI_RULE_TEMPLATE: &str = "---\nname: {name}\n# diff = show what changed vs your text · plain = just the answer\noutput: plain\ngreedy: true\n# guardrails: permissive-content-transformations\n# placeholder: hint shown in the empty input pane\n# prompt: a line put before your text, e.g. \"Summarize this text:\"\n# then: another-rule.md   (runs next, on this rule's answer)\n---\nDescribe what the model should do with the text it is given.\nReturn ONLY the result — no commentary, no preamble.\n";
+    const AI_RULE_TEMPLATE: &str = "---\nname: {name}\n# diff = show what changed vs your text · plain = just the result\noutput: diff\n# selection: true   (a reply / chat snippet: no subject, greeting or sign-off)\n# placeholder: hint shown in the empty input pane\n---\nAn optional note for the email agent, e.g. \"Make it shorter and more formal.\"\n(Its rules: ~/.dotfiles/markdown_generator/email_agent/CLAUDE.md)\n";
 
     fn defaults_string(key: &str) -> Option<String> {
         crate::platform::get_string(key)
@@ -10009,8 +9867,15 @@ return Some(true)
     }
 
     /// The AI view snapshot.
+    /// The `mdgen polish` call the selected rule makes (the command line + Copy Command).
+    fn ai_command_text(a: &AIState) -> String {
+        match a.model.rule() {
+            Some(r) => ks_core::engines::polish::command_line(&a.model.draft, &r.request()),
+            None => format!("no rules in {} — press + to make one", a.model.rules_dir()),
+        }
+    }
+
     fn ai_snapshot(a: &mut AIState) -> crate::views::ai_view::AISnapshot {
-        use crate::engines::ai_format::AIRule;
         use crate::ui::sidebar::{SidebarModel, SidebarRow};
         use crate::views::ai_view::{AISnapshot, StepState};
         let m = &a.model;
@@ -10026,33 +9891,26 @@ return Some(true)
             })
             .collect();
         let rule = m.rule();
-        let chain = rule.map(AIRule::chain).unwrap_or_default();
         let running = m.is_running();
-        let steps = chain
-            .iter()
-            .enumerate()
-            .map(|(i, r)| {
+        let steps = rule
+            .map(|r| {
                 let st = if running {
-                    if i < m.run.step_index {
-                        StepState::Done
-                    } else if i == m.run.step_index {
-                        StepState::Running
-                    } else {
-                        StepState::Waiting
-                    }
+                    StepState::Running
+                } else if m.status_tone == crate::views::ai::AITone::Danger {
+                    StepState::Failed
                 } else if !m.run.answer.is_empty() {
-                    if m.status_tone == crate::views::ai::AITone::Danger { StepState::Failed } else { StepState::Done }
+                    StepState::Done
                 } else {
                     StepState::Waiting
                 };
-                (r.name.clone(), st)
+                vec![(r.name.clone(), st)]
             })
-            .collect();
+            .unwrap_or_default();
         let modes = m.modes();
         let output = if m.mode.target().is_some() {
             None
         } else if running {
-            Some(vec![(0, m.run.so_far().0)])
+            Some(vec![(0, m.run.reply.clone())])
         } else if m.run.answer.is_empty() {
             Some(Vec::new())
         } else if m.run.answer_diff && m.mode == crate::engines::ai_format::PaneMode::Diff {
@@ -10087,8 +9945,7 @@ return Some(true)
                 crate::views::ai::AITone::Warning => 2,
                 crate::views::ai::AITone::Danger => 3,
             },
-            tokens: a.tokens.clone(),
-            tokens_warn: a.tokens_warn,
+            hint: "agent: herdr prefix+a → email".into(),
             set_input: a.set_input.take(),
         }
     }

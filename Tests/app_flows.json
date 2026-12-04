@@ -687,7 +687,7 @@
     {
       "id": "ai-open",
       "feature": "ai",
-      "why": "The AI view opens even when the on-device model is unavailable.",
+      "why": "The AI view opens even when the email agent (mdgen + herdr) is unavailable.",
       "sources": ["commands.toml:321-343", "rust/ws-rs/src/app/host.rs:1494-1495", "README.md:84"],
       "needs": ["gui"],
       "setup": [],
@@ -698,7 +698,7 @@
       "oracles": [
         {"kind": "state", "path": "view", "equals": "ai", "after": "open"},
         {"kind": "state", "path": "views.ai.shown", "equals": true, "after": "open"},
-        {"kind": "independent", "describe": "Running a rule needs Apple's on-device model (`[ai] fm-bin` = /usr/bin/fm, commands.toml:324) — running it is out of scope here; when the model is absent the view reports itself off and everything else still works (README.md:30-32,84)."},
+        {"kind": "independent", "describe": "Running a rule needs the herdr agent `email` (`[ai] mdgen-bin` = ~/.local/bin/mdgen) — running it is out of scope here; when it is absent a run reports why and everything else still works (README.md:30-32)."},
         {"kind": "log", "none_of": ["panic", "ERROR"]}
       ],
       "teardown": ["do:hide"]

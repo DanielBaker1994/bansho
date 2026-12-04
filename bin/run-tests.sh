@@ -57,6 +57,9 @@ case "${1:-all}" in
     prose)
         rust_test engines::ai_format
         ;;
+    polish)
+        rust_test polish
+        ;;
     panes)
         rust_test panes::pane_geometry
         ;;
