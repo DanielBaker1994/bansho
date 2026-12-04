@@ -65,13 +65,15 @@ install() {
     fi
     # ~/.config/bansho: commands.toml rebuilt from this app + ~/external/bansho (exit 3: a repo-mode checkout, left alone)
     run "$APP/Contents/Resources/bin/setup-home.sh" app "$APP" || warn "~/.config/bansho not rebuilt (see above)"
-    # the AI view moved from Apple's fm to the herdr agent `email` (2026-12-04): drop the old fm rules once
-    for n in grammar-check ask; do [ -f "$WS_HOME_DEFAULT/rules/$n.md" ] && run rm -f "$WS_HOME_DEFAULT/rules/$n.md"; done
+    # the AI view has no rule files any more (2026-12-04: Polish + Open in Outlook, rules in dotfiles'
+    # email_agent/CLAUDE.md): drop the shipped ones, then the folder if nothing of yours is left
+    for n in grammar-check ask markdown-format; do [ -f "$WS_HOME_DEFAULT/rules/$n.md" ] && run rm -f "$WS_HOME_DEFAULT/rules/$n.md"; done
+    [ -d "$WS_HOME_DEFAULT/rules" ] && [ -z "$(ls -A "$WS_HOME_DEFAULT/rules")" ] && run rmdir "$WS_HOME_DEFAULT/rules"
     for n in $LEGACY; do
         for f in "$AGENTS/dev.danielbaker.$n".*.plist; do [ -e "$f" ] && { try launchctl bootout "$GUI" "$f"; run rm -f "$f"; }; done
         [ -e "/Applications/$n.app" ] && run sudo rm -rf "/Applications/$n.app"
     done
-    # login item: the quick agent (Hyper+S / Hyper+X / Hyper+E)
+    # login item: the quick agent (Hyper+S / Hyper+X)
     run mkdir -p "$AGENTS" &&
         run cp "$APP/Contents/Resources/config/launchd/$QUICK_AGENT_LABEL.plist" "$QUICK_AGENT_PLIST" &&
         run sed -i '' "s|__APP__|$APP|g" "$QUICK_AGENT_PLIST" || return 1
@@ -85,12 +87,12 @@ check() {
     mode="$(sed -n 's/^mode=//p' "$WS_HOME_DEFAULT/.install" 2>/dev/null)"
     [ "$mode" = app ] && ok "~/.config/bansho is the app's home (mode=app)" ||
         { bad "~/.config/bansho mode=${mode:-missing}" "$0 install"; n=1; }
-    launchctl print "$GUI/$QUICK_AGENT_LABEL" >/dev/null 2>&1 && ok "login item loaded (Hyper+S / Hyper+X / Hyper+E)" ||
+    launchctl print "$GUI/$QUICK_AGENT_LABEL" >/dev/null 2>&1 && ok "login item loaded (Hyper+S / Hyper+X)" ||
         { bad "login item not loaded" "$0 install"; n=1; }
     pgrep -qf "$APP/Contents/MacOS/" && ok "running" || { bad "not running" "open -n -g $APP"; n=1; }
-    # AI view + Hyper+E: dotfiles' mdgen polish drives the herdr agent `email` (optional: the rest works without)
-    [ -x "$HOME/.local/bin/mdgen" ] && ok "email agent: ~/.local/bin/mdgen (AI view, Hyper+E)" ||
-        warn "email agent: ~/.local/bin/mdgen missing, AI view + Hyper+E off  → ~/.dotfiles/setup.sh fix"
+    # AI view: Polish + Open in Outlook both run dotfiles' mdgen (optional: the rest works without)
+    [ -x "$HOME/.local/bin/mdgen" ] && ok "AI view: ~/.local/bin/mdgen (Polish, Open in Outlook)" ||
+        warn "AI view: ~/.local/bin/mdgen missing, Polish + Open in Outlook off  → ~/.dotfiles/setup.sh fix"
     return "$n"
 }
 

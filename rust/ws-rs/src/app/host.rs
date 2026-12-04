@@ -2386,7 +2386,7 @@ const SIDEBAR_VIEWS: [&str; 2] = ["jira", "confluence"];
 /// The views whose left column is a `SidebarView` with a collapse-to-rail
 /// toggle (`do:rail:*`, Ctrl+B B). Files and AI ride along: fixed-width
 /// sidebars, but the same rail.
-const RAIL_VIEWS: [&str; 4] = ["files", "jira", "confluence", "ai"];
+const RAIL_VIEWS: [&str; 3] = ["files", "jira", "confluence"];
 
 /// The `[view] sidebar-width` fallback when unset.
 fn pane_sidebar_default(view: &str) -> f64 {
@@ -3038,9 +3038,12 @@ mod daemon_ui {
     pub(crate) struct AIState {
         model: crate::views::ai::AIWindowModel,
         view: Retained<crate::views::ai_view::AIView>,
-        command: String,
         was_running: bool,
         set_input: Option<String>,
+        /// The polished text, to replace the input as one undoable edit.
+        replace_input: Option<String>,
+        /// When to re-render the Outlook preview after typing (debounced).
+        preview_due: Option<f64>,
     }
 
     /// `ConfluenceWindow`'s live pieces.
@@ -5629,36 +5632,20 @@ return Some(true)
         fn build_ai(&self, mtm: MainThreadMarker) -> AIState {
             use crate::views::ai::{AIConfig, AIWindowModel};
             let cfg = AIConfig::load();
-            let sidebar_w = cfg.sidebar_width();
             let split = cfg.split();
             let mut model = AIWindowModel::new(cfg);
-            let dir = model.rules_dir();
-            let _ = std::fs::create_dir_all(&dir);
-            model.reload_rules(&dir);
-            if let Some(keep) = defaults_string("aiRule") {
-                if let Some(i) = model.rules.iter().position(|r| r.file() == keep) {
-                    model.select(i);
-                }
-            }
             if let Some(m) = defaults_string("aiViewMode") {
                 if let Some(pm) = model.modes().into_iter().find(|p| p.as_str() == m) {
-                    model.set_mode(pm);
+                    model.mode = pm;
                 }
             }
-            let input = model.rule().and_then(|r| defaults_string(&format!("aiInput.{}", r.file()))).unwrap_or_default();
+            let input = defaults_string("aiInput").unwrap_or_default();
             model.input = input.clone();
             let colors = crate::ui::theme::section_colors("ai");
             let web = model.preview_view().unwrap_or_else(|| NSView::new(mtm));
-            let view = crate::views::ai_view::AIView::new(mtm, colors, web, sidebar_w.max(160.0), split);
-            let mut a = AIState {
-                model,
-                view,
-                command: String::new(),
-                was_running: false,
-                set_input: Some(input),
-            };
+            let view = crate::views::ai_view::AIView::new(mtm, colors, web, split);
+            let mut a = AIState { model, view, was_running: false, set_input: Some(input), replace_input: None, preview_due: None };
             a.model.render_answer();
-            a.command = ai_command_text(&a);
             ai_set_ready(&mut a);
             let snap = ai_snapshot(&mut a);
             a.view.apply(snap);
@@ -5671,31 +5658,6 @@ return Some(true)
             a
         }
 
-        /// The command line text: the `mdgen polish` call the selected rule makes.
-        fn ai_refresh_command(&self) {
-            self.ai_surface(|a| a.command = ai_command_text(a));
-        }
-
-        fn ai_select(&self, i: usize) {
-            self.ai_surface(|a| {
-                if let Some(r) = a.model.rule() {
-                    defaults_set_string(&format!("aiInput.{}", r.file()), &a.view.input_text());
-                }
-                a.model.select(i);
-                if let Some(r) = a.model.rule().cloned() {
-                    defaults_set_string("aiRule", &r.file());
-                    let input = defaults_string(&format!("aiInput.{}", r.file())).unwrap_or_default();
-                    a.model.input = input.clone();
-                    a.set_input = Some(input);
-                    a.model.run = Default::default();
-                    a.model.render_answer();
-                    ai_set_ready(a);
-                }
-            });
-            self.ai_refresh_command();
-            self.ai_focus_input();
-        }
-
         fn ai_focus_input(&self) {
             let st = self.ivars().state.borrow();
             if let Some(st) = st.as_ref() {
@@ -5705,150 +5667,17 @@ return Some(true)
             }
         }
 
-        fn ai_new_rule(&self, source: Option<crate::engines::ai_format::AIRule>) {
-            use crate::ui::sheet::{form_sheet, FormRow};
-            let Some(dir) = self.ai_surface(|a| a.model.rules_dir()) else { return };
-            let Some(window) = self.ivars().state.borrow().as_ref().map(|st| st.window.clone()) else { return };
-            let home = std::env::var("HOME").unwrap_or_default();
-            let info = format!(
-                "A rule is a .md file in {}: frontmatter (name, output, placeholder, selection), then an optional note for the email agent.",
-                dir.replacen(&home, "~", 1)
-            );
-            let initial = source.as_ref().map(|r| format!("{} copy", r.name)).unwrap_or_default();
-            let weak = objc2::rc::Weak::from_retained(&self.retain());
-            form_sheet(
-                &window,
-                if source.is_none() { "New Rule" } else { "Duplicate Rule" },
-                &info,
-                vec![FormRow::new("Name", &initial, "Shorter, More formal, Reply…")],
-                "Create",
-                move |vals| {
-                    let (Some(v), Some(ui)) = (vals, weak.load()) else { return };
-                    let name = v[0].trim().to_string();
-                    let base: String = name
-                        .to_lowercase()
-                        .chars()
-                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-                        .collect::<String>()
-                        .split('-')
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join("-");
-                    if base.is_empty() {
-                        return;
-                    }
-                    let mut path = format!("{dir}/{base}.md");
-                    let mut n = 2;
-                    while std::path::Path::new(&path).exists() {
-                        path = format!("{dir}/{base}-{n}.md");
-                        n += 1;
-                    }
-                    let text = match source.as_ref().and_then(|r| std::fs::read_to_string(&r.path).ok()) {
-                        Some(body) => body
-                            .lines()
-                            .map(|l| if l.starts_with("name:") { format!("name: {name}") } else { l.to_string() })
-                            .collect::<Vec<_>>()
-                            .join("\n"),
-                        None => AI_RULE_TEMPLATE.replace("{name}", &name),
-                    };
-                    if let Err(e) = std::fs::write(&path, text) {
-                        ui.ai_surface(|a| a.model.set_status(format!("Couldn't write {path}: {e}"), crate::views::ai::AITone::Danger));
-                        return;
-                    }
-                    let file = std::path::Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-                    defaults_set_string("aiRule", &file);
-                    let idx = ui.ai_surface(|a| {
-                        let d = a.model.rules_dir();
-                        a.model.reload_rules(&d);
-                        a.model.rules.iter().position(|r| r.path == path)
-                    });
-                    if let Some(Some(i)) = idx {
-                        ui.ai_select(i);
-                    }
-                    open_path(&path);
-                },
-            );
-        }
-
-        fn ai_rule_menu(&self, i: usize, x: f64, y: f64) {
-            use crate::ui::menu_kit::{popup, MenuEntry};
-            let Some(Some(r)) = self.ai_surface(|a| a.model.rules.get(i).cloned()) else { return };
-            let weak = objc2::rc::Weak::from_retained(&self.retain());
-            let (w2, w3) = (weak.clone(), weak.clone());
-            let (r2, r3) = (r.clone(), r.clone());
-            popup(
-                [vec![
-                    {
-                        let p = r.path.clone();
-                        MenuEntry::item("Open", move || open_path(&p))
-                    },
-                    MenuEntry::Separator,
-                    file_action_copy_path(&r.path),
-                ],
-                crate::views::files::copy_contents_entry(&r.path).into_iter().collect(),
-                vec![
-                    MenuEntry::item("Duplicate…", move || {
-                        if let Some(ui) = w2.load() {
-                            ui.ai_new_rule(Some(r2));
-                        }
-                    }),
-                    MenuEntry::item("Delete…", move || {
-                        let Some(ui) = w3.load() else { return };
-                        let Some(window) = ui.ivars().state.borrow().as_ref().map(|st| st.window.clone()) else { return };
-                        let weak = objc2::rc::Weak::from_retained(&ui.retain());
-                        let r = r3.clone();
-                        crate::ui::sheet::alert_sheet(
-                            &window,
-                            &format!("Delete \"{}\"?", r.name),
-                            &format!("{} goes to the Trash.", r.file()),
-                            &["Move to Trash", "Cancel"],
-                            move |b| {
-                                if b != 0 {
-                                    return;
-                                }
-                                let undo = crate::engines::file_ops::UndoStack::default();
-                                let _ = crate::views::files::trash_paths(&[r.path.clone()], &undo);
-                                defaults_remove(&format!("aiInput.{}", r.file()));
-                                if let Some(ui) = weak.load() {
-                                    ui.ai_surface(|a| {
-                                        let d = a.model.rules_dir();
-                                        a.model.reload_rules(&d);
-                                    });
-                                    ui.ai_select(0);
-                                }
-                            },
-                        );
-                    }),
-                    MenuEntry::Separator,
-                    file_action_reveal(&r.path),
-                ],
-                ]
-                .into_iter()
-                .flatten()
-                .collect(),
-                None,
-                x,
-                y,
-            );
-        }
-
         fn ai_event(&self, ev: crate::views::ai_view::AIEvent) {
-            use crate::ui::sidebar::SidebarEvent;
+            use crate::views::ai::AITone;
             use crate::views::ai_view::AIEvent as E;
             match ev {
-                E::Sidebar(SidebarEvent::Select(i)) => self.ai_select(i),
-                E::Sidebar(SidebarEvent::Add) => self.ai_new_rule(None),
-                E::Sidebar(SidebarEvent::MenuRow(i, x, y)) => self.ai_rule_menu(i, x, y),
-                E::Sidebar(SidebarEvent::Rail(_)) => {
-                    self.ai_surface(|a| a.view.layout_all());
-                }
-                E::Sidebar(_) => {}
                 E::InputChanged(text) => {
                     self.ai_surface(|a| {
-                        if let Some(r) = a.model.rule() {
-                            defaults_set_string(&format!("aiInput.{}", r.file()), &text);
-                        }
+                        defaults_set_string("aiInput", &text);
                         a.model.input = text;
+                        if a.model.mode.target().is_some() {
+                            a.preview_due = Some(now_secs() + 0.6);
+                        }
                     });
                 }
                 E::Mode(i) => {
@@ -5856,24 +5685,6 @@ return Some(true)
                         if let Some(m) = a.model.modes().get(i).copied() {
                             a.model.set_mode(m);
                             defaults_set_string("aiViewMode", m.as_str());
-                        }
-                    });
-                }
-                E::Copy => {
-                    self.ai_surface(|a| {
-                        use crate::engines::ai_format::RichText;
-                        match a.model.copy_plan(false) {
-                            crate::views::ai::CopyPlan::Nothing => {}
-                            crate::views::ai::CopyPlan::Markdown(md) => {
-                                copy_text_to_pasteboard(&md);
-                                a.model.set_status("Copied the Markdown", crate::views::ai::AITone::Success);
-                            }
-                            crate::views::ai::CopyPlan::Rich => {
-                                let t = a.model.target;
-                                let frag = RichText::html(&a.model.run.answer, t);
-                                RichText::copy(&a.model.run.answer, frag.as_deref(), t);
-                                a.model.set_status(format!("Copied for {}", t.title()), crate::views::ai::AITone::Success);
-                            }
                         }
                     });
                 }
@@ -5888,30 +5699,60 @@ return Some(true)
                         }
                     });
                 }
-                E::CopyCommand => {
-                    self.ai_surface(|a| {
-                        copy_text_to_pasteboard(&ai_command_text(a));
-                        a.model.set_status("Copied the command", crate::views::ai::AITone::Success);
+                E::Outlook => {
+                    let job = self.ai_surface(|a| {
+                        let text = a.view.input_text();
+                        if text.trim().is_empty() {
+                            a.model.set_status("Type or paste your markdown on the left first", AITone::Warning);
+                            return None;
+                        }
+                        a.model.set_status("Building the email\u{2026}", AITone::Dim);
+                        Some((a.model.config.mdgen_bin(), text))
+                    });
+                    let Some(Some((bin, text))) = job else { return };
+                    std::thread::spawn(move || {
+                        let path = ks_core::engines::polish::draft_path("email");
+                        let res = ks_core::engines::polish::open_in_outlook(&bin, &path, &text);
+                        on_ui(move |ui| {
+                            ui.ai_surface(|a| match res {
+                                Ok(note) if note.is_empty() => a.model.set_status("Outlook draft opened", AITone::Success),
+                                Ok(note) => a.model.set_status(note, AITone::Success),
+                                Err(e) => a.model.set_status(format!("Open in Outlook failed: {e}"), AITone::Danger),
+                            });
+                        });
                     });
                 }
             }
         }
 
-        /// Drain tick: advance the run in flight.
+        /// Drain tick: advance the Polish run; re-render the Outlook preview after typing.
         fn poll_ai(&self) {
-            let running = {
+            let (running, due) = {
                 let state = self.ivars().state.borrow();
                 let Some(a) = state.as_ref().and_then(|st| st.ai.as_ref()) else { return };
-                a.model.is_running() || a.was_running
+                (a.model.is_running() || a.was_running, a.preview_due.is_some_and(|t| now_secs() >= t))
             };
             if running {
                 self.ai_surface(|a| {
                     a.model.poll_stream();
                     let now_running = a.model.is_running();
+                    if a.was_running && !now_running && a.model.run.changed {
+                        // Polish replaces your text (one ⌘Z brings the draft back).
+                        let polished = a.model.run.answer.clone();
+                        defaults_set_string("aiInput", &polished);
+                        a.model.input = polished.clone();
+                        a.replace_input = Some(polished);
+                    }
                     if a.was_running && !now_running {
                         a.model.render_answer();
                     }
                     a.was_running = now_running;
+                });
+            }
+            if due {
+                self.ai_surface(|a| {
+                    a.preview_due = None;
+                    a.model.render_answer();
                 });
             }
         }
@@ -7786,59 +7627,18 @@ return Some(true)
                 }));
             }
             if v == SlotView::Ai {
-                use crate::engines::ai_format::PaneMode;
                 use crate::views::ai_view::AIEvent;
                 let wk = || objc2::rc::Weak::from_retained(&self.retain());
                 let w = wk();
-                out.push(MenuEntry::item("New Rule…", move || {
+                out.push(MenuEntry::item("Polish (grammar + markdown)", move || {
                     if let Some(ui) = w.load() {
-                        ui.ai_new_rule(None);
-                    }
-                }));
-                if let Some(Some(r)) = self.ai_surface(|a| a.model.rule().cloned()) {
-                    let path = r.path.clone();
-                    out.push(MenuEntry::item(&format!("Edit “{}”", r.name), move || {
-                        open_path(&path);
-                    }));
-                }
-                if let Some(dir) = self.ai_surface(|a| a.model.rules_dir()) {
-                    out.push(MenuEntry::item("Open Rules Folder", move || {
-                        crate::platform::open_path(std::path::Path::new(&dir));
-                    }));
-                }
-                let w = wk();
-                out.push(MenuEntry::item("Reload Rules", move || {
-                    if let Some(ui) = w.load() {
-                        ui.ai_surface(|a| {
-                            let d = a.model.rules_dir();
-                            a.model.reload_rules(&d);
-                            a.model.set_status(format!("{} rules", a.model.rules.len()), crate::views::ai::AITone::Success);
-                        });
-                    }
-                }));
-                out.push(MenuEntry::Separator);
-                let w = wk();
-                out.push(MenuEntry::item("Copy for Outlook", move || {
-                    if let Some(ui) = w.load() {
-                        ui.ai_surface(|a| a.model.set_mode(PaneMode::Outlook));
-                        ui.ai_event(AIEvent::Copy);
+                        ui.ai_event(AIEvent::Run);
                     }
                 }));
                 let w = wk();
-                out.push(MenuEntry::item("Copy as Markdown", move || {
+                out.push(MenuEntry::item("Open in Outlook", move || {
                     if let Some(ui) = w.load() {
-                        ui.ai_surface(|a| {
-                            if let crate::views::ai::CopyPlan::Markdown(md) = a.model.copy_plan(true) {
-                                copy_text_to_pasteboard(&md);
-                                a.model.set_status("Copied the Markdown", crate::views::ai::AITone::Success);
-                            }
-                        });
-                    }
-                }));
-                let w = wk();
-                out.push(MenuEntry::item("Copy Command", move || {
-                    if let Some(ui) = w.load() {
-                        ui.ai_event(AIEvent::CopyCommand);
+                        ui.ai_event(AIEvent::Outlook);
                     }
                 }));
             }
@@ -9325,9 +9125,6 @@ return Some(true)
                 SlotView::Confluence => {
                     self.conf_surface(|cs| cs.view.set_rail(on));
                 }
-                SlotView::Ai => {
-                    self.ai_surface(|a| a.view.set_rail(on));
-                }
                 _ => {}
             }
         }
@@ -9846,8 +9643,6 @@ return Some(true)
 
     // -- pasteboard / open helpers for the paths shelf (`do:paths:return`) ----
 
-    const AI_RULE_TEMPLATE: &str = "---\nname: {name}\n# diff = show what changed vs your text · plain = just the result\noutput: diff\n# selection: true   (a reply / chat snippet: no subject, greeting or sign-off)\n# placeholder: hint shown in the empty input pane\n---\nAn optional note for the email agent, e.g. \"Make it shorter and more formal.\"\n(Its rules: ~/.dotfiles/markdown_generator/email_agent/CLAUDE.md)\n";
-
     fn defaults_string(key: &str) -> Option<String> {
         crate::platform::get_string(key)
     }
@@ -9862,50 +9657,14 @@ return Some(true)
 
     /// `setReady()`.
     fn ai_set_ready(a: &mut AIState) {
-        let s = a.model.rule().map(|r| format!("Ready — Ctrl+Enter runs “{}”", r.name)).unwrap_or_default();
-        a.model.set_status(s, crate::views::ai::AITone::Dim);
+        a.model.set_status("Ready \u{2014} Polish fixes grammar + markdown, Open in Outlook builds the email", crate::views::ai::AITone::Dim);
     }
 
     /// The AI view snapshot.
-    /// The `mdgen polish` call the selected rule makes (the command line + Copy Command).
-    fn ai_command_text(a: &AIState) -> String {
-        match a.model.rule() {
-            Some(r) => ks_core::engines::polish::command_line(&a.model.draft, &r.request()),
-            None => format!("no rules in {} — press + to make one", a.model.rules_dir()),
-        }
-    }
-
     fn ai_snapshot(a: &mut AIState) -> crate::views::ai_view::AISnapshot {
-        use crate::ui::sidebar::{SidebarModel, SidebarRow};
-        use crate::views::ai_view::{AISnapshot, StepState};
+        use crate::views::ai_view::AISnapshot;
         let m = &a.model;
-        let rows: Vec<SidebarRow> = m
-            .rules
-            .iter()
-            .map(|r| SidebarRow {
-                title: r.name.clone(),
-                icon: "wand.and.stars".into(),
-                meta: short_mtime(&r.path),
-                tip: r.path.replacen(&std::env::var("HOME").unwrap_or_default(), "~", 1),
-                ..Default::default()
-            })
-            .collect();
-        let rule = m.rule();
         let running = m.is_running();
-        let steps = rule
-            .map(|r| {
-                let st = if running {
-                    StepState::Running
-                } else if m.status_tone == crate::views::ai::AITone::Danger {
-                    StepState::Failed
-                } else if !m.run.answer.is_empty() {
-                    StepState::Done
-                } else {
-                    StepState::Waiting
-                };
-                vec![(r.name.clone(), st)]
-            })
-            .unwrap_or_default();
         let modes = m.modes();
         let output = if m.mode.target().is_some() {
             None
@@ -9913,29 +9672,13 @@ return Some(true)
             Some(vec![(0, m.run.reply.clone())])
         } else if m.run.answer.is_empty() {
             Some(Vec::new())
-        } else if m.run.answer_diff && m.mode == crate::engines::ai_format::PaneMode::Diff {
-            Some(crate::views::ai::diff_ops(&m.run.answer_input, &m.run.answer))
         } else {
-            Some(vec![(0, m.run.answer.clone())])
+            Some(crate::views::ai::diff_ops(&m.run.answer_input, &m.run.answer))
         };
         AISnapshot {
-            sidebar: SidebarModel {
-                section_title: "Rules".into(),
-                rows,
-                selected: (!m.rules.is_empty()).then_some(m.selected),
-                add_button: true,
-                ..Default::default()
-            },
-            command: if a.command.is_empty() { rule.map(|r| r.file()).unwrap_or_default() } else { a.command.clone() },
-            warning: rule.map(|r| r.warnings.join(", ")).unwrap_or_default(),
-            steps,
-            right_title: if rule.is_some_and(|r| r.diff()) { "Changes".into() } else { "Answer".into() },
             mode: modes.iter().position(|x| *x == m.mode).unwrap_or(0),
             modes: modes.iter().map(|x| x.title()).collect(),
-            copy_title: m.copy_title(),
-            placeholder: rule
-                .map(|r| if r.placeholder.is_empty() { "Type or paste your text — Ctrl+Enter runs it".to_string() } else { r.placeholder.clone() })
-                .unwrap_or_default(),
+            placeholder: "Type or paste your email in markdown \u{2014} Polish (Ctrl+Enter) fixes it, Open in Outlook sends it to a draft".into(),
             output,
             running,
             status: m.status.clone(),
@@ -9945,8 +9688,9 @@ return Some(true)
                 crate::views::ai::AITone::Warning => 2,
                 crate::views::ai::AITone::Danger => 3,
             },
-            hint: "agent: herdr prefix+a → email".into(),
+            hint: "agent: herdr prefix+a \u{2192} email".into(),
             set_input: a.set_input.take(),
+            replace_input: a.replace_input.take(),
         }
     }
 
@@ -10988,13 +10732,14 @@ enabled = true
         // writes the owner's real NSUserDefaults (`sidebarRail.<view>`),
         // which tests stay out of (see settings.rs's ignored round-trip).
         let c = controller();
-        for v in ["files", "jira", "confluence", "ai"] {
+        for v in ["files", "jira", "confluence"] {
             let r = c.do_action(&format!("rail:{v}")).unwrap();
             assert_eq!(r["view"], json!(v));
             assert!(r["rail"].is_boolean(), "read on '{v}': {r}");
         }
         // Views without a sidebar error; so do bad modes.
         assert!(c.do_action("rail:detail").unwrap()["error"].is_string());
+        assert!(c.do_action("rail:ai").unwrap()["error"].is_string(), "the AI view has no sidebar");
         assert!(c.do_action("rail:compare").unwrap()["error"].is_string(), "the compare view is gone");
         assert!(c.do_action("rail:jira:sideways").unwrap()["error"].is_string());
     }

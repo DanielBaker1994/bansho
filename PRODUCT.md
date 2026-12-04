@@ -96,8 +96,8 @@ In priority order:
   `ks-core`, never a copy (`rule.md` rule 7).
 - Every text input honors Cmd+C/V/X/A/Z and Ctrl+C/V (rule 1). Right-click
   menus in file lists offer the obvious actions (rule 2).
-- The AI view and Hyper+E depend on dotfiles' `mdgen polish` (the herdr agent
-  `email`, `[ai] mdgen-bin`). Without it they report why and everything else still works.
+- The AI view (Polish, Open in Outlook) depends on dotfiles' `mdgen` (Polish: the herdr agent
+  `email`, `[ai] mdgen-bin`). Without it a button reports why and everything else still works.
 - Jira and Confluence never query outside the user-typed project or space
   scope.
 - Tests drive the app or unit-test code (socket `state` / `do:` hooks, the

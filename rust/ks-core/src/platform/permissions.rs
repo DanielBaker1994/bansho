@@ -178,7 +178,7 @@ pub fn accessibility() -> bool {
 
 /// `AXIsProcessTrustedWithOptions({prompt: true})`: makes macOS list the app
 /// under Accessibility (and show its own dialog).
-pub fn request_accessibility() {
+fn request_accessibility() {
     #[cfg(target_os = "macos")]
     unsafe {
         let keys = [ax::kAXTrustedCheckOptionPrompt];

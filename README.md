@@ -28,10 +28,10 @@ doubt, the code is truth.
 
 Open `bansho-<version>.dmg`, drag the app to **Applications**,
 open it. The first run shows **Setup & Health Check**: what this Mac has and
-what is missing (no dotfiles `mdgen` / herdr → the AI view and Hyper+E are off,
-everything else works). Files, Jira, Confluence and AI work straight away; the
+what is missing (no dotfiles `mdgen` / herdr → the AI view is off, everything
+else works). Files, Jira, Confluence and AI work straight away; the
 Hyper hotkeys come with the app. Your settings live in
-`~/.config/bansho` (`commands.toml`, `rules/`, `config/`);
+`~/.config/bansho` (`commands.toml`, `config/`);
 updating = dragging the new app over the old one.
 
 Build the image: `make dmg` (→ `.build/dist/`). With `DEVELOPER_ID` +
@@ -72,8 +72,7 @@ Repo: `https://github.com/DanielBaker1994/bansho.git`
 | Every shortcut + setting (search, edit, rebind, clash report) | Hyper+/ — `bin/ws-settings` (`--help`: keys, settings, set, undo, bind, conflicts, export md, doctor) |
 | Jira / Health windows | menu-bar **wrench** icon |
 | Jira window | the palette or the menu bar — spreadsheet table, columns from `commands.toml [jira] columns` |
-| AI view | Hyper+S → /ai — the herdr agent `email` (dotfiles `mdgen polish`, watch it: herdr prefix+a → email) with rule files in `rules/*.md` (Email Polish, Reply, Markdown Format); right pane = Diff / Markdown / Outlook preview, ⧉ Copy = rich text (HTML + RTF + Markdown via pandoc), Ctrl+Enter runs |
-| Polish a selection in any app | Hyper+E — copies the selection (Outlook, Teams, Slack, a browser), the `email` agent rewrites it, pastes it back formatted (needs Accessibility) |
+| AI view (email) | Hyper+S → /ai — your email in markdown on the left, two buttons: **Polish** (Ctrl+Enter: the herdr agent `email` fixes grammar + markdown and replaces the text, Cmd+Z undoes; its rules: `~/.dotfiles/markdown_generator/email_agent/CLAUDE.md`) and **Open in Outlook** (`mdgen email --open`, no AI). Right pane: Changes / Outlook preview |
 | Jira poll on/off + options | wrench menu → **Enable Jira** / **Disable Jira** (asks whether to keep polling in the background) / **Toggle Jira Window**; the Jira view's **Tickets \| Config** pill → **Config** shows the poll jobs, schedules, Force Poll and Setup… |
 | Jira poll agent | launchd `com.jira.poll` (60s tick; `jira_poll.py` runs only due endpoints) |
 
@@ -83,12 +82,12 @@ Repo: `https://github.com/DanielBaker1994/bansho.git`
 |---|---|
 | `/Applications/bansho.app` | the app; `Contents/Resources/setup.sh install\|check\|permissions\|stop\|logs\|uninstall` are its machine steps |
 | `~/external/bansho/` | **your settings**: `commands.toml` (override), `files-favorites.json`, `jira/config.json` + `team.json` (token, chmod 600), `confluence/config.json` (`pylib/paths.json` `configDir`) |
-| `~/.config/bansho/` | the app's home, rebuilt on install: generated `commands.toml`, `rules/`, `config/`, links into the app |
+| `~/.config/bansho/` | the app's home, rebuilt on install: generated `commands.toml`, `config/`, links into the app |
 | `~/Library/Logs/bansho/YYYY_MM_DD/*.log` | logs, 7 days kept (`~/.dotfiles/setup.sh logs bansho`; repo mode: the checkout's `logs/`) |
 | `~/Library/Caches/bansho/`, `~/Library/Caches/bansho/jira/` | caches, safe to delete (`config-*.json`: newest 48 kept) |
-| `~/Library/Caches/bansho/polish/{ai-view,selection}.md` | the drafts the email agent edits (AI view, Hyper+E) |
-| `~/.local/bin/mdgen` (dotfiles), `herdr` | the AI view + Hyper+E engine: `mdgen polish` runs the herdr agent `email` (`[ai] mdgen-bin`) |
-| `~/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist` | login item: the quick agent (Hyper+S / Hyper+X / Hyper+E) |
+| `~/Library/Caches/bansho/polish/{ai-view,email}.md` | the AI view's files: Polish's draft, Open in Outlook's email (+ `.eml`) |
+| `~/.local/bin/mdgen` (dotfiles), `herdr` | the AI view's engine: `mdgen polish` (the herdr agent `email`) and `mdgen email` (`[ai] mdgen-bin`) |
+| `~/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist` | login item: the quick agent (Hyper+S / Hyper+X) |
 | `~/Library/LaunchAgents/com.jira.poll.plist` | the Jira poller, when Jira is enabled |
 | `$TMPDIR/ks-quick.sock`, `/tmp/ws-notes.sock` | sockets while running |
 

@@ -111,10 +111,10 @@ MDGEN_BIN="$(conf_value ai mdgen-bin)"; MDGEN_BIN="${MDGEN_BIN:-~/.local/bin/mdg
 MDGEN_BIN="${MDGEN_BIN/#\~/$HOME}"
 if [ ! -x "$MDGEN_BIN" ]; then
     add email-agent features warn 0 "Email agent (mdgen polish)" "$MDGEN_BIN not found" \
-        "The AI view and Hyper+E need dotfiles' mdgen + herdr: ~/.dotfiles/setup.sh fix. Everything else works."
+        "The AI view (Polish, Open in Outlook) needs dotfiles' mdgen + herdr: ~/.dotfiles/setup.sh fix. Everything else works."
 elif ! command -v herdr >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/herdr" ]; then
     add email-agent features warn 0 "Email agent (mdgen polish)" "herdr not found" \
-        "The AI view and Hyper+E run the agent in herdr: ~/.dotfiles/setup.sh deps. Everything else works."
+        "The AI view's Polish runs the agent in herdr: ~/.dotfiles/setup.sh deps. Everything else works."
 else
     add email-agent features warn 1 "Email agent (mdgen polish)" "$MDGEN_BIN"
 fi

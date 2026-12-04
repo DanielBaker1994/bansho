@@ -36,8 +36,6 @@ palette = "paths, filefast, text-table, prettyprint, screenshot-recents, find-wi
 quick-hotkey-palette = "hyper+s"
 quick-hotkey-screenshot = "hyper+x"
 quick-hotkey-settings = "hyper+/"
-# Polish the selection in any app with the herdr agent `email` (dotfiles mdgen polish); pastes it back.
-quick-hotkey-polish = "hyper+e"
 switcher-width = 760
 # The shared window (Files / Jira / Confluence / AI). It opens at this share of
 # the screen's visible area; set shared-width / shared-height (points) for a
@@ -411,12 +409,11 @@ sidebar-max-width = 480
 enabled = true
 in-palette = true
 label = "AI"
-# The engine: dotfiles' mdgen polish -> the herdr agent `email` (watch it: herdr prefix+a -> email).
+# Polish = dotfiles' mdgen polish -> the herdr agent `email` (watch it: herdr prefix+a -> email);
+# Open in Outlook = mdgen email --open (no AI).
 mdgen-bin = "~/.local/bin/mdgen"
 
 pandoc-bin = "/opt/homebrew/bin/pandoc"
-
-rules-dir = "~/.config/bansho/rules"
 
 split = 0.5
 
@@ -438,7 +435,6 @@ bansho = "*:app"
 [shortcuts]
 "all: Hyper+S" = "palette: Find Recent Files, Create File, Text to Table, Pretty Print, then your workspaces + apps (one list)"
 "all: Hyper+X" = "screenshot (Flameshot-style capture + annotate)"
-"all: Hyper+E" = "polish the selection in any app (herdr agent email): copies, rewrites, pastes back formatted"
 "all: Hyper+/" = "ws-settings: every shortcut + setting (search, edit)"
 "all: Cmd+W" = "hide the window"
 "all: Ctrl+B L" = "prefix (in this window only): back to the previous view"
@@ -532,7 +528,7 @@ bansho = "*:app"
 "jira: Ctrl+Space" = "tick the row (Cmd+K acts on ticked rows)"
 "jira: Esc" = "back (details, releases, config) / close the search"
 "jira: 1-9" = "in the Cmd+K menu: run that action"
-"ai: Ctrl+Enter / Cmd+Enter" = "run the selected rule on your text"
+"ai: Ctrl+Enter / Cmd+Enter" = "Polish: the email agent fixes grammar + markdown and replaces your text (Cmd+Z undoes)"
 "ai: Cmd+L" = "focus your text"
 "ai: Cmd+Z / Cmd+Shift+Z" = "undo / redo in your text"
 "ai: Esc" = "stop a running request; idle: hide (only when Esc Hides Window is on)"

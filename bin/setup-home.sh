@@ -40,7 +40,6 @@ seed() {
     SEEDS="$SEEDS
 seed $new $rel"
     if [ ! -e "$dst" ]; then
-        [ -n "${3:-}" ] && [ -n "$old" ] && return 0
         mkdir -p "$(dirname "$dst")"
         cp -p "$def" "$dst"
         return 0
@@ -124,7 +123,7 @@ cmd_app() {
         [ -d "$res/$d" ] || continue
         while IFS= read -r f; do
             rel="${f#"$res"/}"
-            if [ "$d" = rules ]; then seed "$f" "$rel" keep-deleted; else seed "$f" "$rel"; fi
+            seed "$f" "$rel"
         done < <(find "$res/$d" -type f ! -name '.DS_Store' | sort)
     done
 

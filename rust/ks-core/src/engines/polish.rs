@@ -1,17 +1,15 @@
-//! Polish: the herdr agent `email` rewrites markdown / email text, through dotfiles' `mdgen polish`.
-//! One engine for every surface: the AI view (main app) and Hyper+E (quick agent, any app's selection).
-//! The text goes to a file in ~/Library/Caches/bansho/polish/, the agent edits it, the file is read back.
-//!   [ai] mdgen-bin (default ~/.local/bin/mdgen) · pandoc-bin (HTML <-> markdown for the clipboard)
+//! The AI view's two buttons, both dotfiles' `mdgen` on a markdown file in ~/Library/Caches/bansho/polish/:
+//!   Polish          `mdgen polish`: the herdr agent `email` fixes grammar + markdown (rules:
+//!                   ~/.dotfiles/markdown_generator/email_agent/CLAUDE.md), the file is read back
+//!   Open in Outlook `mdgen email --open`: no AI, builds the .eml and opens the Outlook draft
+//!   [ai] mdgen-bin (default ~/.local/bin/mdgen)
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-/// What to ask for: `selection` = a snippet copied from an app (no subject, greeting or sign-off);
-/// `note` = an extra instruction ("shorter", "layout only").
+/// What to ask for: `note` = an extra instruction ("shorter"); empty = the agent's rules only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PolishRequest {
-    pub selection: bool,
     pub note: String,
 }
 
@@ -37,20 +35,16 @@ pub fn mdgen_bin() -> String {
     crate::app::pathfmt::expand_tilde(&ai_value("mdgen-bin").unwrap_or_else(|| "~/.local/bin/mdgen".into()))
 }
 
-pub fn pandoc_bin() -> String {
-    crate::app::pathfmt::expand_tilde(&ai_value("pandoc-bin").unwrap_or_else(|| "/opt/homebrew/bin/pandoc".into()))
-}
-
 fn home() -> String {
     std::env::var("HOME").unwrap_or_default()
 }
 
-/// The draft file for one surface (`ai-view`, `selection`).
+/// The draft file for one use (`ai-view` for Polish, `email` for Open in Outlook).
 pub fn draft_path(name: &str) -> PathBuf {
     Path::new(&home()).join("Library/Caches/bansho/polish").join(format!("{name}.md"))
 }
 
-/// launchd hands apps a bare PATH; mdgen needs python3, herdr and pandoc.
+/// launchd hands apps a bare PATH; mdgen needs python3, herdr, pandoc and node.
 fn child_path() -> String {
     let h = home();
     format!("{h}/.local/bin:/opt/homebrew/bin:/usr/local/bin:{}", std::env::var("PATH").unwrap_or_default())
@@ -59,9 +53,6 @@ fn child_path() -> String {
 /// `mdgen polish` arguments after the binary.
 pub fn args(path: &Path, req: &PolishRequest) -> Vec<String> {
     let mut a = vec!["polish".to_string(), path.to_string_lossy().into_owned()];
-    if req.selection {
-        a.push("--selection".into());
-    }
     let note = req.note.split_whitespace().collect::<Vec<_>>().join(" ");
     if !note.is_empty() {
         a.push("--note".into());
@@ -70,20 +61,7 @@ pub fn args(path: &Path, req: &PolishRequest) -> Vec<String> {
     a
 }
 
-/// The command as one shell line (the AI view's "copy the command").
-pub fn command_line(path: &Path, req: &PolishRequest) -> String {
-    let q = |s: &str| {
-        if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-~".contains(c)) {
-            s.to_string()
-        } else {
-            format!("'{}'", s.replace('\'', "'\\''"))
-        }
-    };
-    let bin = mdgen_bin().replacen(&home(), "~", 1);
-    std::iter::once(bin).chain(args(path, req)).map(|s| q(&s)).collect::<Vec<_>>().join(" ")
-}
-
-/// Write `text` to the surface's draft file and start `mdgen polish` on it (stdout = the agent's
+/// Write `text` to the draft file and start `mdgen polish` on it (stdout = the agent's
 /// reply, stderr = what failed). Read the result with [`read_back`] once it exits.
 pub fn spawn(text: &str, name: &str, req: &PolishRequest) -> Result<(Child, PathBuf), String> {
     let path = draft_path(name);
@@ -146,31 +124,24 @@ pub fn headline(reply: &str) -> String {
     s
 }
 
-fn pandoc(args: &[&str], input: &str) -> Option<String> {
-    let mut child = Command::new(pandoc_bin())
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdin = child.stdin.take()?;
-    let input = input.to_string();
-    std::thread::spawn(move || {
-        let _ = stdin.write_all(input.as_bytes());
-    });
-    let out = child.wait_with_output().ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
-}
-
-/// A rich selection (Outlook, Teams, a browser) as markdown: bold, links, lists survive the trip.
-pub fn html_to_markdown(html: &str) -> Option<String> {
-    pandoc(&["-f", "html", "-t", "gfm-raw_html", "--wrap=none"], html).filter(|s| !s.trim().is_empty())
-}
-
-/// The polished markdown as an HTML fragment for the clipboard's rich flavor.
-pub fn markdown_to_html(md: &str) -> Option<String> {
-    pandoc(&["-f", "gfm", "-t", "html", "--wrap=none"], md).filter(|s| !s.trim().is_empty())
+/// Open in Outlook: write `text` to `path` and run `mdgen email <path> --open` (blocking; call off
+/// the main thread). `Ok(note)`: mdgen's notice (e.g. no Outlook: copied to the clipboard instead).
+pub fn open_in_outlook(bin: &str, path: &Path, text: &str) -> Result<String, String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(path, format!("{}\n", text.trim_end())).map_err(|e| format!("{}: {e}", path.display()))?;
+    let out = Command::new(bin)
+        .args(["email", &path.to_string_lossy(), "--open"])
+        .env("PATH", child_path())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("couldn't start {bin}: {e} (dotfiles ./setup.sh links it)"))?;
+    let err = String::from_utf8_lossy(&out.stderr);
+    match out.status.code().unwrap_or(-1) {
+        0 => Ok(headline(&err)),
+        code => Err(error_line(&err, code)),
+    }
 }
 
 #[cfg(test)]
@@ -181,9 +152,8 @@ mod tests {
     fn args_shape() {
         let p = Path::new("/tmp/x.md");
         assert_eq!(args(p, &PolishRequest::default()), vec!["polish", "/tmp/x.md"]);
-        let req = PolishRequest { selection: true, note: "  keep\n it short ".into() };
-        assert_eq!(args(p, &req), vec!["polish", "/tmp/x.md", "--selection", "--note", "keep it short"]);
-        assert!(command_line(p, &req).ends_with("polish /tmp/x.md --selection --note 'keep it short'"));
+        let req = PolishRequest { note: "  keep\n it short ".into() };
+        assert_eq!(args(p, &req), vec!["polish", "/tmp/x.md", "--note", "keep it short"]);
     }
 
     #[test]
@@ -193,16 +163,20 @@ mod tests {
         assert_eq!(headline(""), "");
     }
 
+    #[cfg(unix)]
     #[test]
-    fn pandoc_keeps_bold_links_and_lists() {
-        if !std::path::Path::new(&pandoc_bin()).exists() {
-            eprintln!("skipping: pandoc missing");
-            return;
-        }
-        let md = html_to_markdown("<p>Hi <b>team</b>, see <a href=\"https://x.io\">this</a></p><ul><li>one</li></ul>").unwrap();
-        assert_eq!(md, "Hi **team**, see [this](https://x.io)\n\n- one");
-        let html = markdown_to_html("Hi **team**").unwrap();
-        assert_eq!(html, "<p>Hi <strong>team</strong></p>");
+    fn open_in_outlook_runs_mdgen_email() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("polish-outlook-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("mdgen");
+        std::fs::write(&bin, "#!/bin/sh\n[ \"$1 $3\" = 'email --open' ] || exit 9\ngrep -q Hello \"$2\" || exit 8\necho 'INFO: no Outlook, copied to the clipboard' >&2\n").unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let note = open_in_outlook(bin.to_str().unwrap(), &dir.join("email.md"), "Hello team").unwrap();
+        assert_eq!(note, "INFO: no Outlook, copied to the clipboard");
+        std::fs::write(&bin, "#!/bin/sh\necho 'pandoc failed' >&2\nexit 3\n").unwrap();
+        assert_eq!(open_in_outlook(bin.to_str().unwrap(), &dir.join("email.md"), "x").unwrap_err(), "pandoc failed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Talks to the real agent (herdr running, dotfiles mdgen linked):
@@ -210,10 +184,9 @@ mod tests {
     #[test]
     #[ignore = "needs herdr + the email agent"]
     fn real_agent_round_trip() {
-        let req = PolishRequest { selection: true, note: String::new() };
-        let p = run("thx for the update, i will check it tmrw", "test", &req).expect("polish ran");
+        let p = run("thx for the update, i will check it tmrw", "test", &PolishRequest::default()).expect("polish ran");
         assert!(p.changed, "reply: {}", p.reply);
-        assert!(p.text.starts_with("Thanks"), "text: {}", p.text);
+        assert!(p.text.contains("Thanks"), "text: {}", p.text);
         let _ = std::fs::remove_file(draft_path("test"));
     }
 

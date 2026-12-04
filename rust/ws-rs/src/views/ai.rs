@@ -1,13 +1,12 @@
-//! The AI view: pick a rule, paste a draft, Ctrl+Enter, and the herdr agent `email` rewrites it
-//! (`ks_core::engines::polish`, the same engine as Hyper+E). This module is the window MODEL: the
-//! `[ai]` config, the rule tabs, the right-pane mode, the run state (`mdgen polish` child: stdout =
-//! the agent's reply, the answer is read back from the draft file), the keys and the copy model. The
-//! pasteboard write goes through [`RichText::copy`] (HTML + RTF + plain text); the right-pane
+//! The AI view: markdown on the left, two buttons. Polish (Ctrl+Enter) = the herdr agent `email` fixes
+//! grammar + markdown and replaces the text (rules: ~/.dotfiles/markdown_generator/email_agent/CLAUDE.md);
+//! Open in Outlook = `mdgen email --open` (no AI). Engine: `ks_core::engines::polish`. This module is the
+//! window MODEL: the `[ai]` config, the right-pane mode, the run state (`mdgen polish` child: stdout =
+//! the agent's reply, the answer is read back from the draft file) and the keys; the right-pane
 //! `WKWebView` preview (`macos`) loads the ported `ai_format` HTML for the
 //! Markdown / Outlook / Webex modes.
 
 use std::cell::Cell;
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -18,7 +17,7 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::app::registry::{PaletteCommand, RectI, Registry, SlotMember, SlotView};
-use crate::engines::ai_format::{AIRule, PaneMode, PasteTarget, RichText};
+use crate::engines::ai_format::{PaneMode, PasteTarget, RichText};
 use ks_core::engines::polish;
 
 // macOS virtual key codes used by `AIWindow.handleKey`.
@@ -33,7 +32,6 @@ pub const KEY_KEYPAD_ENTER: u16 = 76;
 // ---------------------------------------------------------------------------
 
 pub const DEFAULT_SPLIT: f64 = 0.5;
-pub const DEFAULT_SIDEBAR_WIDTH: f64 = 210.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AIConfig {
@@ -68,19 +66,9 @@ impl AIConfig {
         }
     }
 
-    pub fn sidebar_width(&self) -> f64 {
-        self.number("sidebar-width", DEFAULT_SIDEBAR_WIDTH)
-    }
-
     /// `[ai] mdgen-bin`: dotfiles' `mdgen` (its `polish` drives the herdr agent `email`).
     pub fn mdgen_bin(&self) -> String {
         expand_tilde(&self.string("mdgen-bin", "~/.local/bin/mdgen"))
-    }
-
-    /// `aiPath("rules-dir", userDir + "/rules")`.
-    pub fn rules_dir(&self) -> String {
-        let fallback = format!("{}/rules", user_dir());
-        ks_core::app::paths::resolve_app_path(&self.string("rules-dir", &fallback))
     }
 
     /// Parse the `[ai]` section out of a full `commands.toml` text (pure — the
@@ -107,75 +95,6 @@ impl AIConfig {
 
 use ks_core::app::pathfmt::expand_tilde;
 
-fn user_dir() -> String {
-    crate::app::paths::Paths::from_env().user_dir().to_string()
-}
-
-/// `reloadRules()`'s directory listing: non-hidden `.md` files, ordered by
-/// `localizedStandardCompare`.
-pub fn rule_files(dir: &str) -> Vec<String> {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = rd
-        .filter_map(|e| e.ok())
-        .filter_map(|e| {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || !name.to_lowercase().ends_with(".md") {
-                None
-            } else {
-                Some(name)
-            }
-        })
-        .collect();
-    names.sort_by(|a, b| localized_standard_cmp(a, b));
-    names
-}
-
-/// `String.localizedStandardCompare` — Finder's case-insensitive natural sort
-/// (digit runs compared as numbers).
-pub fn localized_standard_cmp(a: &str, b: &str) -> Ordering {
-    let ac: Vec<char> = a.chars().collect();
-    let bc: Vec<char> = b.chars().collect();
-    let mut i = 0;
-    let mut j = 0;
-    while i < ac.len() && j < bc.len() {
-        let ca = ac[i];
-        let cb = bc[j];
-        if ca.is_ascii_digit() && cb.is_ascii_digit() {
-            let mut ia = i;
-            while ia < ac.len() && ac[ia].is_ascii_digit() {
-                ia += 1;
-            }
-            let mut ib = j;
-            while ib < bc.len() && bc[ib].is_ascii_digit() {
-                ib += 1;
-            }
-            let na: String = ac[i..ia].iter().collect();
-            let nb: String = bc[j..ib].iter().collect();
-            let va = na.trim_start_matches('0');
-            let vb = nb.trim_start_matches('0');
-            match va.len().cmp(&vb.len()).then(va.cmp(vb)) {
-                Ordering::Equal => {}
-                other => return other,
-            }
-            i = ia;
-            j = ib;
-            continue;
-        }
-        let fa = ca.to_ascii_lowercase();
-        let fb = cb.to_ascii_lowercase();
-        match fa.cmp(&fb) {
-            Ordering::Equal => {
-                i += 1;
-                j += 1;
-            }
-            other => return other,
-        }
-    }
-    (ac.len() - i).cmp(&(bc.len() - j))
-}
-
 // ---------------------------------------------------------------------------
 // Run / streaming state (`run()` → `runPart` → `finish`)
 // ---------------------------------------------------------------------------
@@ -186,7 +105,8 @@ pub fn localized_standard_cmp(a: &str, b: &str) -> Ordering {
 pub struct AIRunState {
     pub answer: String,
     pub answer_input: String,
-    pub answer_diff: bool,
+    /// The agent changed the text (the host then replaces the input with `answer`).
+    pub changed: bool,
     /// The agent's reply (the child's stdout), shown in the status line.
     pub reply: String,
     pub running: bool,
@@ -195,12 +115,12 @@ pub struct AIRunState {
 }
 
 impl AIRunState {
-    pub fn start(&mut self, rule: &AIRule, input_text: &str) {
+    pub fn start(&mut self, input_text: &str) {
         self.run_gen += 1;
         self.answer.clear();
         self.reply.clear();
+        self.changed = false;
         self.answer_input = input_text.to_string();
-        self.answer_diff = rule.diff();
         self.running = true;
         self.started = now_secs();
     }
@@ -216,6 +136,7 @@ impl AIRunState {
         let done = polish::outcome(draft, code, &self.reply, err)?;
         self.reply = done.reply;
         self.answer = done.text;
+        self.changed = done.changed;
         Ok(done.changed)
     }
 
@@ -661,22 +582,6 @@ pub struct KeyInputLike {
 impl KeyInputLike {
 }
 
-// ---------------------------------------------------------------------------
-// Copy model (`copyAnswer` / `copyMarkdown`)
-// ---------------------------------------------------------------------------
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CopyPlan {
-    Nothing,
-    Markdown(String),
-    /// The pasteboard write is AppKit (`RichText.copy`).
-    Rich,
-}
-
-// ---------------------------------------------------------------------------
-// The window model
-// ---------------------------------------------------------------------------
-
 /// The status while the agent works.
 pub const ASKING: &str = "Asking the email agent\u{2026} (watch it: herdr prefix+a \u{2192} email)";
 
@@ -691,10 +596,7 @@ pub enum AITone {
 #[derive(Debug)]
 pub struct AIWindowModel {
     pub config: AIConfig,
-    pub rules: Vec<AIRule>,
-    pub selected: usize,
     pub mode: PaneMode,
-    pub target: PasteTarget,
     pub run: AIRunState,
     pub input: String,
     pub status: String,
@@ -729,10 +631,7 @@ impl AIWindowModel {
     pub fn new(config: AIConfig) -> Self {
         AIWindowModel {
             config,
-            rules: Vec::new(),
-            selected: 0,
             mode: PaneMode::Diff,
-            target: PasteTarget::Outlook,
             run: AIRunState::default(),
             input: String::new(),
             status: String::new(),
@@ -753,66 +652,18 @@ impl AIWindowModel {
         }
     }
 
-    pub fn rules_dir(&self) -> String {
-        self.config.rules_dir()
-    }
-
-    /// `var whereText`.
+    /// The window title's "where" part.
     pub fn where_text(&self) -> String {
-        self.rule().map(|r| r.name.clone()).unwrap_or_default()
+        "Email".to_string()
     }
 
-    pub fn rule(&self) -> Option<&AIRule> {
-        self.rules.get(self.selected)
-    }
-
-    /// `modes` — Diff only when the rule wants a diff.
     pub fn modes(&self) -> Vec<PaneMode> {
-        PaneMode::all(self.rule().map(|r| r.diff()).unwrap_or(true))
+        PaneMode::all()
     }
 
-    /// `setMode(_:)`.
     pub fn set_mode(&mut self, m: PaneMode) {
-        let modes = self.modes();
-        self.mode = if modes.contains(&m) { m } else { PaneMode::Markdown };
-        if let Some(t) = self.mode.target() {
-            self.target = t;
-        }
+        self.mode = m;
         self.render_answer();
-    }
-
-    /// `updateCopyTitle()`.
-    pub fn copy_title(&self) -> String {
-        format!("\u{29c9} Copy for {}", self.target.title())
-    }
-
-    /// `reloadRules()` — needs a directory; the window passes `rulesDir`.
-    pub fn reload_rules(&mut self, dir: &str) {
-        let keep = self.rule().map(|r| r.file());
-        let names = rule_files(dir);
-        self.rules = names
-            .iter()
-            .map(|n| AIRule::load(&format!("{dir}/{n}")))
-            .collect();
-        self.selected = keep
-            .and_then(|k| self.rules.iter().position(|r| r.file() == k))
-            .unwrap_or(0);
-        self.apply_rule_modes();
-    }
-
-    /// `select(_:)`.
-    pub fn select(&mut self, i: usize) {
-        if i < self.rules.len() {
-            self.selected = i;
-            self.apply_rule_modes();
-        }
-    }
-
-    /// `applyRule(loadInput:)`'s mode half: keep the mode in the allowed set.
-    pub fn apply_rule_modes(&mut self) {
-        if !self.modes().contains(&self.mode) {
-            self.mode = PaneMode::Markdown;
-        }
     }
 
     pub fn set_status(&mut self, s: impl Into<String>, tone: AITone) {
@@ -823,16 +674,13 @@ impl AIWindowModel {
     /// `run()`'s validation + state setup (no process). Use [`Self::start_run`]
     /// to also spawn the `mdgen polish` child.
     pub fn begin_run(&mut self, input_text: &str) -> Result<(), String> {
-        let Some(rule) = self.rule().cloned() else {
-            return Err("no rules — press + to make one".to_string());
-        };
         let text = input_text.trim();
         if text.is_empty() {
-            self.set_status("Type something on the left first", AITone::Warning);
+            self.set_status("Type or paste your markdown on the left first", AITone::Warning);
             return Err("empty input".to_string());
         }
         self.input = input_text.to_string();
-        self.run.start(&rule, text);
+        self.run.start(text);
         self.set_status(ASKING, AITone::Dim);
         Ok(())
     }
@@ -857,13 +705,10 @@ impl AIWindowModel {
     }
 
     fn spawn_process(&mut self) -> Result<(), String> {
-        let Some(rule) = self.rule().cloned() else {
-            return Err("no active rule".to_string());
-        };
         self.pending_err.clear();
         self.stdout_eof = false;
         self.stderr_eof = false;
-        let mut child = polish::spawn_with(&self.config.mdgen_bin(), &self.draft, &self.run.answer_input, &rule.request())?;
+        let mut child = polish::spawn_with(&self.config.mdgen_bin(), &self.draft, &self.run.answer_input, &polish::PolishRequest::default())?;
         let gen = self.run.run_gen;
         if let Some(out) = child.stdout.take() {
             let q = Arc::clone(&self.stream);
@@ -929,20 +774,14 @@ impl AIWindowModel {
         }
     }
 
-    /// The success status: change count (diff rules) or Done, time, the agent's reply.
+    /// The success status: change count, time, the agent's reply.
     fn complete_status(&mut self, changed: bool) {
         let secs = format!("{:.1} s", (now_secs() - self.run.started).max(0.0));
         let reply = polish::headline(&self.run.reply);
         let tail = if reply.is_empty() { String::new() } else { format!(" \u{00b7} {reply}") };
-        if !changed {
-            self.set_status(format!("No changes \u{2713} \u{00b7} {secs}{tail}"), AITone::Success);
-        } else if self.run.answer_diff {
-            let n = diff_change_count(&self.run.answer_input, &self.run.answer);
-            let head = if n == 0 { "No changes \u{2713}".to_string() } else { format!("{n} change{}", if n == 1 { "" } else { "s" }) };
-            self.set_status(format!("{head} \u{00b7} {secs}{tail}"), if n == 0 { AITone::Success } else { AITone::Dim });
-        } else {
-            self.set_status(format!("Done \u{00b7} {secs}{tail}"), AITone::Dim);
-        }
+        let n = if changed { diff_change_count(&self.run.answer_input, &self.run.answer) } else { 0 };
+        let head = if n == 0 { "No changes \u{2713}".to_string() } else { format!("{n} change{}", if n == 1 { "" } else { "s" }) };
+        self.set_status(format!("{head} \u{00b7} {secs}{tail}"), if n == 0 { AITone::Success } else { AITone::Dim });
     }
 
     /// SIGKILL the in-flight child (if any) and reap it off the main thread.
@@ -963,18 +802,6 @@ impl AIWindowModel {
         self.stdout_eof = false;
         self.stderr_eof = false;
         self.set_status("Stopped", AITone::Dim);
-    }
-
-    /// `copyAnswer()` / `copyMarkdown()`'s decision.
-    pub fn copy_plan(&self, markdown_only: bool) -> CopyPlan {
-        if self.run.answer.is_empty() {
-            return CopyPlan::Nothing;
-        }
-        if markdown_only || !RichText::available() {
-            let md = RichText::markdown(&self.run.answer, self.target);
-            return CopyPlan::Markdown(md);
-        }
-        CopyPlan::Rich
     }
 
     /// `renderAnswer()` — swap the native output for the web preview on the
@@ -1025,23 +852,18 @@ impl AIWindowModel {
             return;
         };
         p.set_hidden(false);
-        if self.run.answer.is_empty() {
-            let msg = if self.run.running {
-                "Waiting for the email agent\u{2026} (herdr prefix+a \u{2192} email)"
-            } else {
-                "Run a rule \u{2014} the answer shows here as it will look pasted into your target."
-            };
-            p.load_html(&preview_message(msg));
+        if self.input.trim().is_empty() {
+            p.load_html(&preview_message("Type or paste markdown on the left \u{2014} it shows here as Outlook will render it."));
             return;
         }
         if !RichText::available() {
             p.load_html(&preview_message(&format!(
-                "pandoc not found at {} \u{2014} brew install pandoc. Copy puts the Markdown on the clipboard meanwhile.",
+                "pandoc not found at {} \u{2014} brew install pandoc.",
                 RichText::pandoc_bin()
             )));
             return;
         }
-        match RichText::html(&self.run.answer, target) {
+        match RichText::html(&self.input, target) {
             Some(h) => p.load_html(&preview_page(&h, target)),
             None => p.load_html(&preview_message("pandoc couldn't convert this text.")),
         }
@@ -1054,13 +876,11 @@ impl AIWindowModel {
             "level": self.level.get(),
             "frame": self.frame.get(),
             "where": self.where_text(),
-            "selected": self.selected,
             "mode": self.mode.as_str(),
             "modes": self.modes().iter().map(|m| m.as_str()).collect::<Vec<_>>(),
-            "target": self.target.key(),
             "running": self.run.running,
             "answer": self.run.answer,
-            "answerDiff": self.run.answer_diff,
+            "changed": self.run.changed,
             "reply": self.run.reply,
             "status": self.status,
             "statusTone": match self.status_tone {
@@ -1069,11 +889,7 @@ impl AIWindowModel {
                 AITone::Warning => "warning",
                 AITone::Danger => "danger",
             },
-            "copyTitle": self.copy_title(),
             "input": self.input,
-            "rules": self.rules.iter().map(|r| json!({
-                "file": r.file(), "name": r.name, "path": r.path, "diff": r.diff(),
-            })).collect::<Vec<_>>(),
         })
     }
 
@@ -1253,64 +1069,12 @@ mod tests {
     }
 
     #[test]
-    fn rule_files_sorted_and_filtered() {
-        let dir = temp_dir("rules");
-        for name in ["b.md", "A.md", "a10.md", "a2.md", ".hidden.md", "c.txt", "notes.MD"] {
-            std::fs::write(dir.join(name), "---\n---\n").unwrap();
-        }
-        let names = rule_files(dir.to_str().unwrap());
-        assert_eq!(names, vec!["A.md", "a2.md", "a10.md", "b.md", "notes.MD"]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn localized_standard_cmp_is_natural() {
-        use std::cmp::Ordering::{Equal, Greater, Less};
-        assert_eq!(localized_standard_cmp("A.md", "a.md"), Equal, "case-insensitive");
-        assert_eq!(localized_standard_cmp("a2.md", "a10.md"), Less);
-        assert_eq!(localized_standard_cmp("a10.md", "a2.md"), Greater);
-        assert_eq!(localized_standard_cmp("a.md", "a2.md"), Less, "'.' < '2'");
-        assert_eq!(localized_standard_cmp("a", "ab"), Less);
-    }
-
-    #[test]
-    fn reload_rules_reads_directory() {
-        let dir = temp_dir("reload");
-        std::fs::write(dir.join("a.md"), "fix it").unwrap();
-        std::fs::write(dir.join("b.md"), "format it").unwrap();
+    fn modes_are_changes_and_outlook() {
         let mut m = AIWindowModel::default();
-        m.reload_rules(dir.to_str().unwrap());
-        let files: Vec<String> = m.rules.iter().map(|r| r.file()).collect();
-        assert_eq!(files, vec!["a.md", "b.md"]);
-        assert_eq!(m.where_text(), "a", "the name falls back to the file stem");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn mode_set_clamps_and_tracks_target() {
-        let mut m = AIWindowModel::default();
-        let mut plain = AIRule::new("/tmp/r.md", "r");
-        plain.output = "plain".to_string();
-        m.rules = vec![plain]; // plain → no Diff
-        assert_eq!(
-            m.modes(),
-            vec![PaneMode::Markdown, PaneMode::Outlook],
-            "plain rules drop Diff"
-        );
-        m.set_mode(PaneMode::Diff);
-        assert_eq!(m.mode, PaneMode::Markdown, "Diff is not allowed → Markdown");
+        assert_eq!(m.modes(), vec![PaneMode::Diff, PaneMode::Outlook]);
         m.set_mode(PaneMode::Outlook);
         assert_eq!(m.mode, PaneMode::Outlook);
-        assert_eq!(m.target, PasteTarget::Outlook);
-        assert_eq!(m.copy_title(), "\u{29c9} Copy for Outlook");
-
-        // a diff rule keeps Diff and lets it be selected.
-        let mut diff = AIRule::new("/tmp/d.md", "d");
-        diff.output = "diff".to_string();
-        m.rules = vec![diff];
-        assert!(m.modes().contains(&PaneMode::Diff));
-        m.set_mode(PaneMode::Diff);
-        assert_eq!(m.mode, PaneMode::Diff);
+        assert_eq!(m.where_text(), "Email");
     }
 
     fn draft_with(dir: &std::path::Path, text: &str) -> std::path::PathBuf {
@@ -1323,17 +1087,18 @@ mod tests {
     fn run_state_reads_the_draft_back() {
         let dir = temp_dir("run-state");
         let mut run = AIRunState::default();
-        run.start(&AIRule::new("/tmp/r.md", "r"), "hello");
-        assert!(run.running && run.answer_diff);
+        run.start("hello");
+        assert!(run.running && !run.changed);
         run.push_chunk("Fixed ");
         run.push_chunk("casing.\n");
         let draft = draft_with(&dir, "Hello.\n");
         assert_eq!(run.finish(&draft, 0, ""), Ok(true));
         assert_eq!((run.answer.as_str(), run.reply.as_str()), ("Hello.", "Fixed casing."));
+        assert!(run.changed);
         assert!(!run.running);
-        run.start(&AIRule::new("/tmp/r.md", "r"), "x");
+        run.start("x");
         assert_eq!(run.finish(&draft, polish::EXIT_UNCHANGED, ""), Ok(false));
-        run.start(&AIRule::new("/tmp/r.md", "r"), "x");
+        run.start("x");
         assert_eq!(run.finish(&draft, 1, "herdr not reachable\nmore"), Err("herdr not reachable".to_string()));
         assert!(!run.running);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1342,7 +1107,7 @@ mod tests {
     #[test]
     fn run_state_cancel_and_strip_ansi() {
         let mut run = AIRunState::default();
-        run.start(&AIRule::new("/tmp/r.md", "r"), "hi");
+        run.start("hi");
         let gen = run.run_gen;
         run.cancel();
         assert!(!run.running);
@@ -1354,8 +1119,6 @@ mod tests {
     #[test]
     fn begin_run_validates_and_fills_state() {
         let mut m = AIWindowModel::default();
-        assert!(m.begin_run("hi").is_err(), "no rules");
-        m.rules = vec![AIRule::new("/tmp/r.md", "r")];
         assert!(m.begin_run("   ").is_err(), "empty input is rejected");
         assert_eq!(m.status_tone, AITone::Warning);
         assert!(m.begin_run("hello").is_ok());
@@ -1395,34 +1158,6 @@ mod tests {
     }
 
     #[test]
-    fn copy_plan_model() {
-        let mut m = AIWindowModel::default();
-        assert_eq!(m.copy_plan(false), CopyPlan::Nothing);
-        m.run.answer = "# Title".to_string();
-        // markdown_only always produces the Markdown paste.
-        assert_eq!(
-            m.copy_plan(true),
-            CopyPlan::Markdown(RichText::markdown("# Title", PasteTarget::Outlook))
-        );
-    }
-
-    #[test]
-    fn copy_plan_rich_only_when_pandoc_available() {
-        let mut m = AIWindowModel::default();
-        m.run.answer = "# Title".to_string();
-        let plan = m.copy_plan(false);
-        if RichText::available() {
-            assert_eq!(plan, CopyPlan::Rich, "pandoc present → HTML+RTF+text path");
-        } else {
-            assert_eq!(
-                plan,
-                CopyPlan::Markdown(RichText::markdown("# Title", PasteTarget::Outlook)),
-                "no pandoc → plain Markdown fallback"
-            );
-        }
-    }
-
-    #[test]
     fn preview_page_wraps_fragment_for_target() {
         let o = preview_page("<p>hi</p>", PasteTarget::Outlook);
         assert!(o.contains("OUTLOOK \u{00b7} AS IT WILL PASTE"));
@@ -1457,7 +1192,6 @@ mod tests {
         let mut cfg = AIConfig::default();
         cfg.entries.insert("mdgen-bin".to_string(), bin.to_string());
         let mut m = AIWindowModel::new(cfg);
-        m.rules = vec![AIRule::new("/tmp/r.md", "r")];
         m.draft = dir.join("ai-view.md");
         m
     }
@@ -1475,7 +1209,6 @@ mod tests {
     #[test]
     fn poll_stream_drains_chunks_and_ignores_stale_generation() {
         let mut m = AIWindowModel::default();
-        m.rules = vec![AIRule::new("/tmp/r.md", "r")];
         assert!(m.begin_run("x").is_ok());
         let gen = m.run.run_gen;
         {

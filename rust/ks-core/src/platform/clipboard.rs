@@ -15,21 +15,6 @@ pub fn get_text() -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// The general pasteboard's change counter: it moves on every write (Hyper+E waits for its Cmd+C).
-#[cfg(target_os = "macos")]
-pub fn change_count() -> isize {
-    objc2_app_kit::NSPasteboard::generalPasteboard().changeCount()
-}
-
-/// The general pasteboard's HTML flavor (`public.html`), when a rich app put one there.
-#[cfg(target_os = "macos")]
-pub fn get_html() -> Option<String> {
-    use objc2_app_kit::{NSPasteboard, NSPasteboardTypeHTML};
-    NSPasteboard::generalPasteboard()
-        .stringForType(unsafe { NSPasteboardTypeHTML })
-        .map(|s| s.to_string())
-}
-
 /// Replace the general pasteboard with plain `text` (clearing it first).
 /// Returns whether the write was accepted.
 #[cfg(target_os = "macos")]

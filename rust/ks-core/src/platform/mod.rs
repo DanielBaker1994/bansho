@@ -28,9 +28,6 @@ pub use ipc::*;
 
 pub mod global_hotkey;
 
-#[cfg(target_os = "macos")]
-pub mod keys;
-
 pub mod lock;
 #[allow(unused_imports)] // Windows-only: the `DaemonLock` re-export has no Unix caller.
 pub use lock::*;
