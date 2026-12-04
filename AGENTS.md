@@ -101,8 +101,9 @@ installer every Mac uses: stop (login items booted out first — KeepAlive would
 agent mid-swap), `xattr -cr`, `sudo rm -rf` + `sudo mv` into `/Applications`, remove legacy
 apps/agents, bootstrap the login item, launch. It also links the repo-root `bansho.app` →
 `/Applications/bansho.app` (the path `bansho.sh`, settings_hub, doctor and tests use) and
-writes `.install`. `bin/install.sh uninstall|stop|perms` is all that is left of the old
-installer. Privacy: the app gets **Full Disk Access** once (covers Desktop / Documents /
+writes `.install`. The machine steps (config home, old names, login item, launch, privacy panes,
+stop, uninstall) are `setup.sh` at the repo root, shipped as `Contents/Resources/setup.sh` and run by
+`~/.dotfiles/setup.sh apps` (~/.dotfiles/CONVENTIONS.md). Privacy: the app gets **Full Disk Access** once (covers Desktop / Documents /
 Downloads, no per-folder prompts); grants survive rebuilds because the designated
 requirement is stable (same cert). setup.sh apps resets grants + opens the panes only when
 the new copy's requirement differs from the one it replaces. Don't export `MACOSX_DEPLOYMENT_TARGET=26.7`
@@ -310,7 +311,7 @@ Stable anchors: `SwitcherController`, `ControllerInner`, `state_with_registry`,
 ### Other dirs
 
 `bin/` (build/test/install tooling; `lib.sh` for `ws_*` helpers;
-`install.sh`, `preflight.sh`, `setup-home.sh`; `symlinks.sh` at
+`preflight.sh`, `setup-home.sh`; `setup.sh` and `symlinks.sh` at
 root); `Tests/` (Python tests,
 `test_install.sh`); `config/` (launchd plist, `paths.ignore`; `CONFIG_DIRS` is empty — the
 owner's window-manager setup (aerospace.toml, bordersrc, `monitors.sh`) lives in `~/.dotfiles` and
@@ -466,7 +467,7 @@ main-queue dispatch; the only timer is a 30 ms poll while a tool panel is open.
   (`DaemonLock::acquire_blocking`) when another agent holds it, then takes
   over, so there is never a 10 s respawn loop.
 - **Restart / stop**: `bansho quick-quit` (launchd, or a waiting
-  `resident`, starts a fresh one), `bin/install.sh stop` to stop until the next login / install. Logs go to the usual
+  `resident`, starts a fresh one), `./setup.sh stop` to stop until the next login / install. Logs go to the usual
   `logs/YYYY_MM_DD/daemon.log` (`quick: …`, `hotkey: toggle recv->shown Nms`).
 - **Picks**: agent-owned commands open locally (`quick::route_command`);
   everything else (views, "Bansho"/`window`,

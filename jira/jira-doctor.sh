@@ -92,7 +92,7 @@ if [ -f "$WS_ROOT/commands.toml" ]; then
 else
     bad "commands.toml missing: $WS_ROOT/commands.toml"
 fi
-for s in bansho.sh install.sh; do
+for s in bansho.sh; do
     if [ -x "$WS_ROOT/bin/$s" ]; then ok "bin/$s present"; else bad "bin/$s missing or not executable"; fi
 done
 if grep -q 'bansho.sh' "$TOML" 2>/dev/null; then

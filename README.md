@@ -38,7 +38,7 @@ Build the image: `make dmg` (→ `.build/dist/`). With `DEVELOPER_ID` +
 `NOTARY_PROFILE` set in `install.conf` it is signed and notarized; without
 them it is self-signed and other Macs need System Settings ▸ Privacy &
 Security ▸ Open Anyway. Uninstall:
-`/Applications/bansho.app/Contents/Resources/bin/install.sh uninstall`.
+`/Applications/bansho.app/Contents/Resources/setup.sh uninstall`.
 
 ### From source
 
@@ -99,7 +99,8 @@ make dmg                    # build the distributable disk image
   `engines/` pure logic; `panes/` pane focus + vim keys
 - `rust/ws-helpers` — the notify AX helper (`dock_badges`)
 - `bin/build-app.sh` — `cargo build` → the signed `.build/dist/bansho.app`
-- `bin/install.sh` — uninstall / stop / perms (`make install` uses `~/.dotfiles/setup.sh apps`)
+- `setup.sh` — this app's machine steps (`install`, `check`, `permissions`, `stop`, `uninstall`); ships as
+  `Contents/Resources/setup.sh`, and `~/.dotfiles/setup.sh apps` runs it after swapping the bundle
 - `commands.toml` — every user-facing string + window definition (the app is
   config-driven; new windows need no code)
 - `bin/bansho.sh` — hotkey launcher (pings the daemon, launches via

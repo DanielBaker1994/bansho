@@ -148,7 +148,7 @@ cmd_repo() {
     own="$(owner)"
     case "$ROOT" in *.app/Contents/Resources) die "'repo' is for a git checkout (run make install there)" ;; esac
     if [ "$own" = app ] && [ "$(cd "$WS_HOME" 2>/dev/null && pwd -P)" != "$ROOT" ]; then
-        die "$WS_HOME belongs to the installed app — run its bin/install.sh uninstall (or remove the folder) first"
+        die "$WS_HOME belongs to the installed app — run its setup.sh uninstall (or remove the folder) first"
     fi
     printf 'mode=repo\n' > "$ROOT/.install"
     report_overrides

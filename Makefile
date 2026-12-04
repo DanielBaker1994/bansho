@@ -29,7 +29,7 @@ install: zip
 	@$(HOME)/.dotfiles/setup.sh apps "$(ZIP)"
 
 uninstall:
-	@bin/install.sh uninstall
+	@./setup.sh uninstall
 
 # .build/vm is kept: it holds the test VM's ssh key.
 clean:
@@ -43,7 +43,7 @@ test:
 	@bash -c '. bin/lib.sh && ws_cmd_test $(SUITE)'
 
 perms:
-	@bin/install.sh perms
+	@./setup.sh permissions
 
 dmg:
 	@bash -c '. bin/lib.sh && ws_cmd_dmg'
