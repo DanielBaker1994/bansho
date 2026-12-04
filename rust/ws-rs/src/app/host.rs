@@ -9284,6 +9284,7 @@ return Some(true)
                 popup::EditOp::Paste => sel!(paste:),
                 popup::EditOp::Cut => sel!(cut:),
                 popup::EditOp::Undo => sel!(undo:),
+                popup::EditOp::Redo => sel!(redo:),
                 popup::EditOp::Find => return false,
             };
             let Some(mtm) = MainThreadMarker::new() else {

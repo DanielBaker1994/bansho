@@ -166,6 +166,7 @@ pub enum EditOp {
     Paste,
     Cut,
     Undo,
+    Redo,
     Find,
 }
 
@@ -467,7 +468,7 @@ fn sheet_edit_key(config: &PopupConfig, key: KeyInput) -> KeyAction {
         0 if key.cmd => KeyAction::SheetEdit(EditOp::SelectAll),
         8 if key.cmd => KeyAction::SheetEdit(EditOp::Copy),
         7 if key.cmd => KeyAction::SheetEdit(EditOp::Cut),
-        6 if key.cmd => KeyAction::SheetEdit(EditOp::Undo),
+        6 if key.cmd => KeyAction::SheetEdit(if key.shift { EditOp::Redo } else { EditOp::Undo }),
         _ => KeyAction::Pass,
     }
 }
@@ -599,7 +600,7 @@ fn edit_key(config: &PopupConfig, key: KeyInput) -> Option<KeyAction> {
                 Some(KeyAction::Edit(op))
             }
         }
-        6 => Some(KeyAction::Edit(EditOp::Undo)),
+        6 => Some(KeyAction::Edit(if key.shift { EditOp::Redo } else { EditOp::Undo })),
         3 if config.edit_mode => Some(KeyAction::Edit(EditOp::Find)),
         _ => None,
     }
@@ -968,6 +969,8 @@ mod tests {
         let mut cmd_z = key(KEY_Z);
         cmd_z.cmd = true;
         assert_eq!(route_key(&c, cmd_z), KeyAction::Edit(EditOp::Undo));
+        cmd_z.shift = true;
+        assert_eq!(route_key(&c, cmd_z), KeyAction::Edit(EditOp::Redo));
     }
 
     #[test]
@@ -1041,6 +1044,11 @@ mod tests {
         let mut cmd_a = key(KEY_A);
         cmd_a.cmd = true;
         assert_eq!(route_key(&c, cmd_a), KeyAction::SheetEdit(EditOp::SelectAll));
+        let mut cmd_z = key(KEY_Z);
+        cmd_z.cmd = true;
+        assert_eq!(route_key(&c, cmd_z), KeyAction::SheetEdit(EditOp::Undo));
+        cmd_z.shift = true;
+        assert_eq!(route_key(&c, cmd_z), KeyAction::SheetEdit(EditOp::Redo));
 
         let c = PopupConfig { sheet_active: true, active_text_editor: false, ..Default::default() };
         assert_eq!(route_key(&c, cmd_c), KeyAction::Pass);
