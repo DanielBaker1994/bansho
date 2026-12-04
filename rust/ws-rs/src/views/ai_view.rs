@@ -82,6 +82,7 @@ mod appkit {
         let scroll = crate::ui::style::plain_scroll(mtm);
         let tv = NSTextView::new(mtm);
         tv.setEditable(editable);
+        tv.setAllowsUndo(editable); // Cmd+Z / Cmd+Shift+Z, including undoing a Polish
         tv.setSelectable(true);
         tv.setRichText(false);
         tv.setDrawsBackground(false);

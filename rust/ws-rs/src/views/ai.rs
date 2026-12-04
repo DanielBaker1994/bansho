@@ -502,7 +502,7 @@ pub fn preview_page(fragment: &str, target: PasteTarget) -> String {
     let dim = PREVIEW_DIM;
     let (note, card, who) = match target {
         PasteTarget::Outlook => (
-            "Pastes as rich text: tables, code and lists keep their formatting.",
+            "A preview of the body; Open in Outlook builds the real email (subject from the front matter).",
             "background:#ffffff;border-radius:6px;padding:16px 18px;box-shadow:0 1px 3px rgba(0,0,0,.35)",
             "",
         ),
@@ -515,7 +515,7 @@ html,body{{margin:0;background:transparent}}\n\
 .card{{margin:0 10px;{card}}}\n\
 a{{color:#0f6cbd}}\n\
 </style></head><body>\n\
-<div class=\"cap\">{title} \u{00b7} AS IT WILL PASTE</div>\n\
+<div class=\"cap\">{title} \u{00b7} PREVIEW</div>\n\
 <div class=\"card\">{who}{fragment}</div>\n\
 <div class=\"note\">{note}</div>\n\
 </body></html>\n",
@@ -1160,10 +1160,10 @@ mod tests {
     #[test]
     fn preview_page_wraps_fragment_for_target() {
         let o = preview_page("<p>hi</p>", PasteTarget::Outlook);
-        assert!(o.contains("OUTLOOK \u{00b7} AS IT WILL PASTE"));
+        assert!(o.contains("OUTLOOK \u{00b7} PREVIEW"));
         assert!(o.contains("<p>hi</p>"));
         assert!(o.contains("background:#ffffff"), "outlook card");
-        assert!(o.contains("Pastes as rich text"));
+        assert!(o.contains("Open in Outlook builds the real email"));
         assert!(!o.contains("You \u{00b7} now"), "no chat header for Outlook");
     }
 

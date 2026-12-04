@@ -67,7 +67,7 @@ install() {
     run "$APP/Contents/Resources/bin/setup-home.sh" app "$APP" || warn "~/.config/bansho not rebuilt (see above)"
     # the AI view has no rule files any more (2026-12-04: Polish + Open in Outlook, rules in dotfiles'
     # email_agent/CLAUDE.md): drop the shipped ones, then the folder if nothing of yours is left
-    for n in grammar-check ask markdown-format; do [ -f "$WS_HOME_DEFAULT/rules/$n.md" ] && run rm -f "$WS_HOME_DEFAULT/rules/$n.md"; done
+    for n in grammar-check ask markdown-format email-polish reply; do [ -f "$WS_HOME_DEFAULT/rules/$n.md" ] && run rm -f "$WS_HOME_DEFAULT/rules/$n.md"; done
     [ -d "$WS_HOME_DEFAULT/rules" ] && [ -z "$(ls -A "$WS_HOME_DEFAULT/rules")" ] && run rmdir "$WS_HOME_DEFAULT/rules"
     for n in $LEGACY; do
         for f in "$AGENTS/dev.danielbaker.$n".*.plist; do [ -e "$f" ] && { try launchctl bootout "$GUI" "$f"; run rm -f "$f"; }; done

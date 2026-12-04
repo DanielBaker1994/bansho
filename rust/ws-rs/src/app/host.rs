@@ -5715,7 +5715,6 @@ return Some(true)
                         let res = ks_core::engines::polish::open_in_outlook(&bin, &path, &text);
                         on_ui(move |ui| {
                             ui.ai_surface(|a| match res {
-                                Ok(note) if note.is_empty() => a.model.set_status("Outlook draft opened", AITone::Success),
                                 Ok(note) => a.model.set_status(note, AITone::Success),
                                 Err(e) => a.model.set_status(format!("Open in Outlook failed: {e}"), AITone::Danger),
                             });

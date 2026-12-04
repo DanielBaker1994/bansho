@@ -125,7 +125,7 @@ pub fn headline(reply: &str) -> String {
 }
 
 /// Open in Outlook: write `text` to `path` and run `mdgen email <path> --open` (blocking; call off
-/// the main thread). `Ok(note)`: mdgen's notice (e.g. no Outlook: copied to the clipboard instead).
+/// the main thread). `Ok(status)`: mdgen's warning, else what happened (draft opened / clipboard only).
 pub fn open_in_outlook(bin: &str, path: &Path, text: &str) -> Result<String, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -139,7 +139,10 @@ pub fn open_in_outlook(bin: &str, path: &Path, text: &str) -> Result<String, Str
         .map_err(|e| format!("couldn't start {bin}: {e} (dotfiles ./setup.sh links it)"))?;
     let err = String::from_utf8_lossy(&out.stderr);
     match out.status.code().unwrap_or(-1) {
-        0 => Ok(headline(&err)),
+        0 if !err.trim().is_empty() => Ok(headline(&err)),
+        // mdgen opens the draft only when Outlook is installed; it always copies the email.
+        0 if Path::new("/Applications/Microsoft Outlook.app").exists() => Ok("Outlook draft opened (also on the clipboard)".into()),
+        0 => Ok("No Outlook on this Mac: the email is on the clipboard (⌘V)".into()),
         code => Err(error_line(&err, code)),
     }
 }
