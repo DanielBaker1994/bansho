@@ -145,6 +145,7 @@ pub fn pick_keeps_app(id: &str) -> bool {
 /// forwarded message finds nothing listening.
 pub fn cold_start_mode(message: &str) -> &'static str {
     match message {
+        "open" => "open",
         "files" => "files",
         "jira" | "jira-dashboard" | "jira-setup" => "jira",
         "confluence" => "confluence",
@@ -1950,6 +1951,20 @@ mod appkit {
         // Edit shortcuts work if the agent is ever the active app.
         app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
         crate::app::menu::install_main_menu(mtm, None);
+        // Opening `/Applications/bansho.app` from Finder / Spotlight while the
+        // quick agent is running sends `applicationShouldHandleReopen:` here
+        // (same bundle id). Forward `"open"` to the main daemon (cold-starting
+        // it via LaunchServices if it isn't running) so opening the app always
+        // shows the window and menu bar icon.
+        {
+            let notes_sock = paths.notes_socket_path();
+            let script = format!("{}/bin/bansho.sh", paths.asset_dir());
+            let delegate = crate::app::menu::install_app_delegate(mtm, move || {
+                log("reopen -> opening main window");
+                forward_to_main(&notes_sock, &script, "open");
+            });
+            std::mem::forget(delegate);
+        }
 
         let text = crate::app::config::read_config_text_pure().unwrap_or_default();
         let sections = crate::app::sections::parse_sections(&text);
@@ -2153,6 +2168,7 @@ mod tests {
 
     #[test]
     fn cold_start_modes_cover_forwarded_messages() {
+        assert_eq!(cold_start_mode("open"), "open");
         assert_eq!(cold_start_mode("window"), "window");
         assert_eq!(cold_start_mode("jira-dashboard"), "jira");
         assert_eq!(cold_start_mode("health"), "window");

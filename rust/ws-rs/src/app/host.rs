@@ -1211,6 +1211,19 @@ impl SwitcherController {
         self.inner.lock().unwrap().open(v);
     }
 
+    /// Always show and focus the shared window (never hide): keeps the current
+    /// or last view, falling back to `DEFAULT_VIEW`. Used when the user opens
+    /// or reopens Bansho explicitly (Finder, Spotlight, Dock, bare launch).
+    pub fn focus_or_open(&self) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(m) = inner.shown_member() {
+            inner.present(m);
+        } else {
+            let v = inner.last;
+            inner.open(v);
+        }
+    }
+
     pub fn toggle(&self) {
         let in_it = self.user_in_it();
         self.inner.lock().unwrap().toggle(in_it);
@@ -1564,6 +1577,9 @@ impl SwitcherController {
     /// `toggleCommand(_:)`: map a hotkey mode name onto a view / toggle.
     pub fn toggle_command(&self, name: &str) {
         match name {
+            "open" => {
+                self.focus_or_open();
+            }
             "window" => {
                 self.toggle();
             }
@@ -10377,6 +10393,24 @@ mod tests {
         c.toggle_command("window");
         assert_eq!(c.current(), Some(SlotView::Ai));
         c.toggle_command("jira");
+        assert_eq!(c.current(), Some(SlotView::Jira));
+    }
+
+    #[test]
+    fn open_command_always_shows_and_never_hides() {
+        let c = controller();
+        // Cold / hidden: opens DEFAULT_VIEW (Files).
+        c.toggle_command("open");
+        assert_eq!(c.current(), Some(DEFAULT_VIEW));
+        // Already shown (even on another view): keeps it visible, never toggles off.
+        c.open(SlotView::Jira);
+        c.toggle_command("open");
+        assert_eq!(c.current(), Some(SlotView::Jira));
+        assert!(c.state_json()["visible"].as_bool().unwrap());
+        // After hide: re-opens the last view.
+        c.hide("test");
+        assert_eq!(c.current(), None);
+        c.toggle_command("open");
         assert_eq!(c.current(), Some(SlotView::Jira));
     }
 

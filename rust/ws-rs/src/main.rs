@@ -73,7 +73,11 @@ fn main() {
 /// from the disk image) keeps `~/.config/bansho` set up for its version.
 fn ensure_home(paths: &Paths) {
     let version = crate::platform::bundle_version();
-    views::setup::AppInstall::from_paths(paths, version).ensure_home(false);
+    let mut install = views::setup::AppInstall::from_paths(paths, version);
+    install.ensure_home(false);
+    if let views::setup::InstallState::Failed(why) = &install.state {
+        app::logging::ws_log(&format!("ensure_home failed: {why}"));
+    }
 }
 
 /// Point the Python helper at the right `pylib` and export the config path
@@ -143,11 +147,16 @@ fn run_daemon(sock: String, mode: Option<String>, headless: bool) {
         // `NSMenuItem.target` is weak, so it must outlive the menu (which lives
         // for the whole process).
         {
-            use app::menu::{install_main_menu, MenuTarget};
+            use app::menu::{install_app_delegate, install_main_menu, MenuTarget};
             let c = controller.clone();
             let target = MenuTarget::new(mtm, move |action| status_menu_action(&c, action));
             install_main_menu(mtm, Some(&target));
             std::mem::forget(target);
+            // Opening/reopening the app from Finder, Spotlight, or the Dock
+            // always brings the shared window to the front.
+            let c = controller.clone();
+            let delegate = install_app_delegate(mtm, move || c.focus_or_open());
+            std::mem::forget(delegate);
         }
         install_status_item(mtm, &controller);
         app::logging::start_main_thread_watchdog();
@@ -160,13 +169,13 @@ fn run_daemon(sock: String, mode: Option<String>, headless: bool) {
         controller.install_main_queue(main_queue.clone());
         let _ui = app::host::install_daemon_ui(mtm, controller.clone(), queue, main_queue);
 
-        // A hotkey/CLI invocation that cold-started the daemon applies its mode
-        // now; a bare start stays quietly in the menu bar without popping open
-        // the shared window.
-        if let Some(m) = mode {
-            if m != "background" {
-                controller.toggle_command(&m);
-            }
+        // `background` (login item / installer) starts quietly in the menu bar;
+        // an explicit mode runs that command; a bare launch (Finder, Spotlight,
+        // `open /Applications/bansho.app`) opens the shared window.
+        match mode.as_deref() {
+            Some("background") => {}
+            Some(m) => controller.toggle_command(m),
+            None => controller.focus_or_open(),
         }
 
         app::logging::ws_log(&format!("bansho (rust) daemon: socket {sock}"));

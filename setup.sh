@@ -73,13 +73,28 @@ install() {
         for f in "$AGENTS/dev.danielbaker.$n".*.plist; do [ -e "$f" ] && { try launchctl bootout "$GUI" "$f"; run rm -f "$f"; }; done
         [ -e "/Applications/$n.app" ] && run sudo rm -rf "/Applications/$n.app"
     done
-    # login item: the quick agent (Hyper+S / Hyper+X)
+    # login items: the quick agent (Hyper+S / Hyper+X) and main daemon (menu bar)
     run mkdir -p "$AGENTS" &&
         run cp "$APP/Contents/Resources/config/launchd/$QUICK_AGENT_LABEL.plist" "$QUICK_AGENT_PLIST" &&
-        run sed -i '' "s|__APP__|$APP|g" "$QUICK_AGENT_PLIST" || return 1
+        run sed -i '' "s|__APP__|$APP|g" "$QUICK_AGENT_PLIST" &&
+        run cp "$APP/Contents/Resources/config/launchd/$DAEMON_AGENT_LABEL.plist" "$DAEMON_AGENT_PLIST" &&
+        run sed -i '' "s|__APP__|$APP|g" "$DAEMON_AGENT_PLIST" || return 1
     try launchctl bootout "$GUI" "$QUICK_AGENT_PLIST"
     run launchctl bootstrap "$GUI" "$QUICK_AGENT_PLIST" || return 1
-    run open -n -g "$APP"   # -n: else LaunchServices just re-activates the quick agent
+    try launchctl bootout "$GUI" "$DAEMON_AGENT_PLIST"
+    run launchctl bootstrap "$GUI" "$DAEMON_AGENT_PLIST" || return 1
+    # Ensure the main daemon is started immediately (idempotent if RunAtLoad already launched it).
+    run open -n -g "$APP" --args background
+}
+
+main_pid() {
+    local p cmd
+    for p in $(pgrep -f "$APP/Contents/MacOS/" 2>/dev/null); do
+        cmd="$(ps -o command= -p "$p" 2>/dev/null)"
+        case "$cmd" in *"MacOS/$APP_NAME quick"*) continue ;; esac
+        echo "$p"; return 0
+    done
+    return 1
 }
 
 check() {
@@ -87,9 +102,14 @@ check() {
     mode="$(sed -n 's/^mode=//p' "$WS_HOME_DEFAULT/.install" 2>/dev/null)"
     [ "$mode" = app ] && ok "~/.config/bansho is the app's home (mode=app)" ||
         { bad "~/.config/bansho mode=${mode:-missing}" "$0 install"; n=1; }
-    launchctl print "$GUI/$QUICK_AGENT_LABEL" >/dev/null 2>&1 && ok "login item loaded (Hyper+S / Hyper+X)" ||
-        { bad "login item not loaded" "$0 install"; n=1; }
-    pgrep -qf "$APP/Contents/MacOS/" && ok "running" || { bad "not running" "open -n -g $APP"; n=1; }
+    launchctl print "$GUI/$QUICK_AGENT_LABEL" >/dev/null 2>&1 && ok "quick login item loaded (Hyper+S / Hyper+X)" ||
+        { bad "quick login item not loaded" "$0 install"; n=1; }
+    [ -f "$DAEMON_AGENT_PLIST" ] && ok "main login item installed (menu bar)" ||
+        { bad "main login item missing" "$0 install"; n=1; }
+    pgrep -qf "$APP/Contents/MacOS/$APP_NAME quick" && ok "quick agent running" ||
+        { bad "quick agent not running" "$0 install"; n=1; }
+    main_pid >/dev/null && ok "main app running (menu bar)" ||
+        { bad "main app not running" "open -n -g $APP --args background"; n=1; }
     # AI view: Polish + Open in Outlook both run dotfiles' mdgen (optional: the rest works without)
     [ -x "$HOME/.local/bin/mdgen" ] && ok "AI view: ~/.local/bin/mdgen (Polish, Open in Outlook)" ||
         warn "AI view: ~/.local/bin/mdgen missing, Polish + Open in Outlook off  → ~/.dotfiles/setup.sh fix"

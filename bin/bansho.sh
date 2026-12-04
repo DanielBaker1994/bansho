@@ -110,7 +110,7 @@ case "$MODE" in quick)
     exit 0
 esac
 
-case "$MODE" in window|jira|files|confluence|ai)
+case "$MODE" in open|window|jira|files|confluence|ai)
     LOG "== invoke MODE=$MODE =="
     # ping the running daemon; launch a command-first daemon if there is none
     if WS_PING_ONLY=1 "$BIN" "$MODE" >/dev/null 2>&1; then

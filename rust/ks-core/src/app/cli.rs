@@ -98,7 +98,8 @@ use crate::app::python_helper::is_executable;
 /// The client pass. `args` is the full argv.
 pub fn run(args: &[String], paths: &Paths) -> Outcome {
     let sock = paths.notes_socket_path();
-    let arg1 = args.get(1).map(String::as_str);
+    // macOS LaunchServices occasionally passes `-psn_0_…`; treat it as a bare launch.
+    let arg1 = args.get(1).map(String::as_str).filter(|a| !a.starts_with("-psn_"));
 
     if std::env::var_os("WS_PING_ONLY").is_some() {
         let name = arg1.unwrap_or(&paths.switcher_window_name);
@@ -178,6 +179,20 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
             println!("{reply}");
             return Outcome::Exit(if reply.contains("\"ok\":true") { 0 } else { 1 });
         }
+        Some("background") => {
+            // Silent start (login item / installer): if already up, stay quiet.
+            if send_launch_message(&sock, "ping") {
+                return Outcome::Exit(0);
+            }
+            open_command = Some("background".to_string());
+        }
+        Some("open") => {
+            if send_launch_message(&sock, "open") {
+                return Outcome::Exit(0);
+            }
+            exec_launcher(paths, "open");
+            open_command = Some("open".to_string());
+        }
         Some("setup") => {
             if send_launch_message(&sock, "setup") {
                 return Outcome::Exit(0);
@@ -251,7 +266,14 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
     }
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        let msg = if open_command.is_none() && arg != "setup" { "ping" } else { arg };
+        let msg = if arg == "background" {
+            "ping"
+        } else if open_command.is_none() && arg != "setup" {
+            // Explicit bare launch while already running: show & focus the window.
+            "open"
+        } else {
+            arg
+        };
         if send_launch_message(&sock, msg) {
             return Outcome::Exit(0);
         }
@@ -263,7 +285,9 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
             std::thread::sleep(Duration::from_millis(25));
         }
         if Instant::now() >= deadline {
-            eprintln!("bansho: another daemon holds the lock but does not answer — not starting a second one");
+            crate::app::logging::ws_log(
+                "another daemon holds the lock but does not answer — not starting a second one",
+            );
             return Outcome::Exit(1);
         }
     }
@@ -349,5 +373,44 @@ mod tests {
         assert_eq!(server.join().unwrap(), vec!["notes\n".to_string(), "reload\n".to_string()]);
         let _ = std::fs::remove_file(&path);
         assert!(!send_launch_message(&sock, "notes"), "no daemon: false");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn bare_and_psn_launches_forward_open_while_background_forwards_ping() {
+        use std::os::unix::net::UnixListener;
+        let dir = std::env::temp_dir().join(format!("ws-cli-reopen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("bansho");
+        std::fs::write(&bin, "").unwrap();
+        let paths = Paths::resolve_at(
+            bin.to_str().unwrap(),
+            None,
+            Some(dir.to_str().unwrap()),
+            Some("/Users/x"),
+        );
+        let sock = paths.notes_socket_path();
+        let _lock = DaemonLock::try_acquire(format!("{sock}.lock")).unwrap();
+        let listener = UnixListener::bind(&sock).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let (mut c, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 256];
+                let n = c.read(&mut buf).unwrap();
+                seen.push(String::from_utf8_lossy(&buf[..n]).to_string());
+            }
+            seen
+        });
+        assert!(matches!(run(&v(&["bansho"]), &paths), Outcome::Exit(0)));
+        assert!(matches!(run(&v(&["bansho", "-psn_0_12345"]), &paths), Outcome::Exit(0)));
+        assert!(matches!(run(&v(&["bansho", "open"]), &paths), Outcome::Exit(0)));
+        assert!(matches!(run(&v(&["bansho", "background"]), &paths), Outcome::Exit(0)));
+        assert_eq!(
+            server.join().unwrap(),
+            vec!["open\n", "open\n", "open\n", "ping\n"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

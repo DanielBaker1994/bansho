@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>dev.danielbaker.bansho.daemon</string>
+    <!-- Starts the main app quietly in the menu bar at login (`background`: no
+         window popped on login). Goes through LaunchServices (`open -g -n`) so
+         macOS attributes TCC grants to the app bundle and does not just
+         re-activate the quick agent. KeepAlive is false so Quit in the menu
+         bar actually quits the main app; opening Bansho from Finder/Spotlight
+         or the palette brings it back. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/open</string>
+        <string>-g</string>
+        <string>-n</string>
+        <string>__APP__</string>
+        <string>--args</string>
+        <string>background</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <false/>
+    <key>ProcessType</key>
+    <string>Interactive</string>
+</dict>
+</plist>

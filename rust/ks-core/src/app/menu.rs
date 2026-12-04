@@ -317,8 +317,8 @@ pub fn build_menu_spec(settings: &MenuSettings) -> MenuSpec {
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
 pub use appkit::{
-    build_status_menu, install_main_menu, install_status_item, pop_status_menu, MenuTarget,
-    StatusMenuHandle,
+    build_status_menu, install_app_delegate, install_main_menu, install_status_item,
+    pop_status_menu, AppDelegate, MenuTarget, StatusMenuHandle,
 };
 
 #[cfg(target_os = "macos")]
@@ -328,8 +328,9 @@ mod appkit {
     use objc2::runtime::{NSObject, ProtocolObject, Sel};
     use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
-        NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSMenu,
-        NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem, NSSquareStatusItemLength,
+        NSApplication, NSApplicationDelegate, NSControlStateValueOff, NSControlStateValueOn,
+        NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem, NSStatusBar, NSStatusItem,
+        NSSquareStatusItemLength,
     };
     use objc2_foundation::{ns_string, NSObjectProtocol, NSString};
     use std::cell::RefCell;
@@ -351,6 +352,54 @@ mod appkit {
             flags |= NSEventModifierFlags::Control;
         }
         flags
+    }
+
+    pub struct AppDelegateIvars {
+        on_reopen: RefCell<Option<Box<dyn Fn()>>>,
+    }
+
+    define_class!(
+        // Handles Finder / Spotlight / Dock reopens (`kAEReopenApplication`).
+        // Installed on BOTH the main daemon and the quick agent: because both
+        // processes share the bundle id, LaunchServices may deliver a reopen
+        // to whichever process it registered first.
+        #[unsafe(super(NSObject))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "WSAppDelegate"]
+        #[ivars = AppDelegateIvars]
+        pub struct AppDelegate;
+
+        unsafe impl NSObjectProtocol for AppDelegate {}
+
+        unsafe impl NSApplicationDelegate for AppDelegate {
+            #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+            fn application_should_handle_reopen(
+                &self,
+                _sender: &NSApplication,
+                _has_visible_windows: bool,
+            ) -> bool {
+                if let Some(cb) = self.ivars().on_reopen.borrow().as_ref() {
+                    cb();
+                }
+                false
+            }
+        }
+    );
+
+    /// Install an `NSApplicationDelegate` that runs `on_reopen` whenever the
+    /// user opens/clicks the app again (Finder, Spotlight, Dock, `open`).
+    /// `NSApplication.delegate` is weak: keep (or forget) the returned handle.
+    pub fn install_app_delegate(
+        mtm: MainThreadMarker,
+        on_reopen: impl Fn() + 'static,
+    ) -> Retained<AppDelegate> {
+        let this = AppDelegate::alloc(mtm).set_ivars(AppDelegateIvars {
+            on_reopen: RefCell::new(Some(Box::new(on_reopen))),
+        });
+        let delegate: Retained<AppDelegate> = unsafe { msg_send![super(this), init] };
+        let app = NSApplication::sharedApplication(mtm);
+        app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        delegate
     }
 
     pub struct MenuTargetIvars {
