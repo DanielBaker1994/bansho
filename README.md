@@ -76,6 +76,19 @@ Repo: `https://github.com/DanielBaker1994/bansho.git`
 | Jira poll on/off + options | wrench menu → **Enable Jira** / **Disable Jira** (asks whether to keep polling in the background) / **Toggle Jira Window**; the Jira view's **Tickets \| Config** pill → **Config** shows the poll jobs, schedules, Force Poll and Setup… |
 | Jira poll agent | launchd `com.jira.poll` (60s tick; `jira_poll.py` runs only due endpoints) |
 
+## Paths (everything outside this repo)
+
+| Path | What |
+|---|---|
+| `/Applications/bansho.app` | the app; `Contents/Resources/setup.sh install\|check\|permissions\|stop\|logs\|uninstall` are its machine steps |
+| `~/external/bansho/` | **your settings**: `commands.toml` (override), `files-favorites.json`, `jira/config.json` + `team.json` (token, chmod 600), `confluence/config.json` (`pylib/paths.json` `configDir`) |
+| `~/.config/bansho/` | the app's home, rebuilt on install: generated `commands.toml`, `rules/`, `config/`, links into the app |
+| `~/Library/Logs/bansho/YYYY_MM_DD/*.log` | logs, 7 days kept (`~/.dotfiles/setup.sh logs bansho`; repo mode: the checkout's `logs/`) |
+| `~/.cache/bansho/`, `~/.cache/jira/` | caches, safe to delete (`config-*.json`: newest 48 kept) |
+| `~/Library/LaunchAgents/dev.danielbaker.bansho.quick.plist` | login item: the quick agent (Hyper+S / Hyper+X) |
+| `~/Library/LaunchAgents/com.jira.poll.plist` | the Jira poller, when Jira is enabled |
+| `$TMPDIR/ks-quick.sock`, `/tmp/ws-notes.sock` | sockets while running |
+
 ## Development
 
 Use `make` from the repo root (`make help` lists every target):
@@ -135,8 +148,8 @@ read-only, the sandbox entry is disabled until wanted.
 | What | Where |
 | --- | --- |
 | On/off switch | `commands.toml [jira] enabled` (menu **Enable Jira** / **Disable Jira**; `poll-when-disabled = true` keeps the poller running while disabled; or `bin/bansho.sh jira-poll on\|off\|toggle\|setup`) |
-| Credentials + **poll jobs** (schedules) | `~/.config/bansho-local/jira/config.json` → `endpoints` (chmod 600; edited by the **Jira Config** window) |
-| Team schema (custom fields, JQL templates, …) | `~/.config/bansho-local/jira/team.json` (optional; example `jira/team.example.json`) |
+| Credentials + **poll jobs** (schedules) | `~/external/bansho/jira/config.json` → `endpoints` (chmod 600; edited by the **Jira Config** window) |
+| Team schema (custom fields, JQL templates, …) | `~/external/bansho/jira/team.json` (optional; example `jira/team.example.json`) |
 | Live state (last/next run, errors, lock) | `~/.cache/jira/status.json` · `jira/jira_status.py` · `jira-doctor.sh` |
 | Logs (poll summary, debug, every HTTP request) | `logs/YYYY_MM_DD/jira-{poll,debug}.log` · `logs/YYYY_MM_DD/jira-curl.log` (chmod 600 — contains the basic-auth token) · `bin/ws-logs` |
 | Window data | `~/.cache/bansho/jira_json/<endpoint file>.json` |
@@ -144,7 +157,7 @@ read-only, the sandbox entry is disabled until wanted.
 ### Where the poll jobs (and their JSON files) come from
 
 Every tab in the Jira window is a JSON file written by one **poll job**, and
-every poll job is one entry of `endpoints` in `~/.config/bansho-local/jira/config.json`:
+every poll job is one entry of `endpoints` in `~/external/bansho/jira/config.json`:
 
 ```jsonc
 {
@@ -166,7 +179,7 @@ every poll job is one entry of `endpoints` in `~/.config/bansho-local/jira/confi
   its `columns`.
 - **Who creates them:** `jira/jira_config.py`. A fresh config gets the
   defaults (`all`, `releases`, `directory` — `DEFAULT_ENDPOINTS`). Configs
-  migrated from the old env-style `~/.config/bansho-local/jira/config` got one extra job
+  migrated from the old env-style `~/external/bansho/jira/config` got one extra job
   per project (`KAN`, `SAM1`, …). After that the file is yours: add / edit /
   delete jobs in **Jira Config** (each job page shows *Defined in
   `config.json › endpoints › NAME`* and an **Open config.json** button), or

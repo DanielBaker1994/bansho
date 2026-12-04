@@ -3,7 +3,7 @@
 # config from, and what is in it.
 #
 # The folder is pylib/paths.json `configDir` (or $WS_CONFIG_DIR); default
-# ~/.config/bansho-local. It holds:
+# ~/external/bansho. It holds:
 #   commands.toml          override — any [section] key here wins over the
 #                          repo's commands.toml (the full default/backup)
 #   files-favorites.json   the Files sidebar's pinned folders
@@ -24,7 +24,7 @@ OFFER=""; [ "${1:-}" = "--offer" ] && OFFER=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BASE="${WS_COMMANDS_CONF:-$ROOT/commands.toml}"
 DIR="$(python3 -B -c "import sys; sys.path.insert(0, '$ROOT/pylib'); import jira_paths; print(jira_paths.CONFIG_DIR)" 2>/dev/null)"
-[ -n "$DIR" ] || DIR="${WS_CONFIG_DIR:-$HOME/.config/bansho-local}"
+[ -n "$DIR" ] || DIR="${WS_CONFIG_DIR:-$HOME/external/bansho}"
 t() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
 row() { # label path
     if [ -e "$2" ]; then printf '  ✔ %-22s %s\n' "$1" "$(t "$2")"

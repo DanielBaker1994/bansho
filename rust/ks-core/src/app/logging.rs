@@ -42,12 +42,36 @@ fn append_to_file(line: &str) {
         // agent can be the first writer of the day).
         if let Some(dir) = std::path::Path::new(&path).parent() {
             let _ = std::fs::create_dir_all(dir);
+            if let Some(root) = dir.parent() {
+                prune_old_days(root);
+            }
         }
         let file = OpenOptions::new().create(true).append(true).open(&path).ok();
         *guard = Some((bucket, file));
     }
     if let Some((_, Some(file))) = guard.as_mut() {
         let _ = writeln!(file, "{line}");
+    }
+}
+
+/// Keep 7 days of logs (~/.dotfiles/CONVENTIONS.md): remove `YYYY_MM_DD` folders under the logs
+/// root last touched before that. Runs on a day change only; skipped for a flat `WS_LOG_DIR`.
+fn prune_old_days(root: &std::path::Path) {
+    if std::env::var("WS_LOG_DIR").is_ok_and(|d| !d.is_empty()) {
+        return;
+    }
+    let Some(cutoff) = std::time::SystemTime::now().checked_sub(std::time::Duration::from_secs(7 * 86400)) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(root) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let b = name.as_encoded_bytes();
+        let is_day = b.len() == 10 && b[4] == b'_' && b[7] == b'_' && b.iter().filter(|c| c.is_ascii_digit()).count() == 8;
+        let old = e.metadata().is_ok_and(|m| m.is_dir() && m.modified().is_ok_and(|t| t < cutoff));
+        if is_day && old {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
     }
 }
 
@@ -223,3 +247,25 @@ pub fn now_unix() -> i64 {
         .unwrap_or(0)
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prune_old_days_removes_only_old_day_folders() {
+        let root = std::env::temp_dir().join(format!("ks-log-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["2020_01_01", "2099_12_31", "notes"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 86400);
+        for d in ["2020_01_01", "notes"] {
+            std::fs::File::open(root.join(d)).unwrap().set_modified(old).unwrap();
+        }
+        prune_old_days(&root);
+        assert!(!root.join("2020_01_01").exists(), "old day folder removed");
+        assert!(root.join("2099_12_31").exists(), "recent day folder kept");
+        assert!(root.join("notes").exists(), "non-day folder kept");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

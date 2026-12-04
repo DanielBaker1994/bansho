@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2088  # "~/..." in messages is display text
 # setup.sh: bansho's machine steps; ships as bansho.app/Contents/Resources/setup.sh (~/.dotfiles/CONVENTIONS.md).
-#   setup.sh install|check|permissions|stop|uninstall   (~/.dotfiles/setup.sh apps runs install + permissions)
-#   DRY=1 setup.sh install   print the commands only.  Settings in ~/.config/bansho-local are never touched.
+#   setup.sh install|check|permissions|stop|logs|uninstall   (~/.dotfiles/setup.sh apps runs install + permissions)
+#   DRY=1 setup.sh install   print the commands only.  Settings in ~/external/bansho are never touched.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"   # the repo, or bansho.app/Contents/Resources
 . "$ROOT/install.conf"
@@ -44,8 +44,10 @@ procs() {
 }
 
 install() {
-    local n f
-    # ~/.config/bansho: commands.toml rebuilt from this app + ~/.config/bansho-local (exit 3: a repo-mode checkout, left alone)
+    local n f old="$HOME/.config/bansho-local" new="${WS_CONFIG_DIR:-$HOME/external/bansho}"
+    # settings moved to ~/external/bansho (2026-12-03, CONVENTIONS.md): move an old folder once
+    if [ -d "$old" ] && [ ! -L "$old" ] && [ ! -e "$new" ]; then run mkdir -p "${new%/*}" && run mv "$old" "$new"; fi
+    # ~/.config/bansho: commands.toml rebuilt from this app + ~/external/bansho (exit 3: a repo-mode checkout, left alone)
     run "$APP/Contents/Resources/bin/setup-home.sh" app "$APP" || warn "~/.config/bansho not rebuilt (see above)"
     for n in $LEGACY; do
         for f in "$AGENTS/dev.danielbaker.$n".*.plist; do [ -e "$f" ] && { try launchctl bootout "$GUI" "$f"; run rm -f "$f"; }; done
@@ -82,6 +84,15 @@ permissions() {
     done
 }
 
+# logs: the newest day's log files (~/Library/Logs/bansho/YYYY_MM_DD; the checkout's logs/ in repo mode)
+logs() {
+    local d="$HOME/Library/Logs/bansho" day
+    [ -e "$ROOT/bin/build-app.sh" ] && d="$ROOT/logs"
+    day="$(ls -d "$d"/????_??_?? 2>/dev/null | tail -1)"
+    if [ -n "$day" ]; then ls "$day"/*.log 2>/dev/null; else echo "$d/$(date +%Y_%m_%d)/daemon.log"; fi
+    return 0
+}
+
 stop() {
     local p pids
     while IFS= read -r p; do [ -n "$p" ] && try launchctl bootout "$GUI" "$p"; done < <(agent_plists)
@@ -110,7 +121,7 @@ uninstall() {
     for p in $RUNTIME_FILES "${TMPDIR:-/tmp}"/ks-quick.sock "${TMPDIR:-/tmp}"/ws-notes.sock "${TMPDIR:-/tmp}/$APP_NAME.lockdir"; do
         [ -e "$p" ] && run rm -rf "$p"
     done
-    echo "Kept your settings: ${WS_CONFIG_DIR:-~/.config/bansho-local}"
+    echo "Kept your settings: ${WS_CONFIG_DIR:-~/external/bansho}"
 }
 
 case "${1:-}" in
@@ -118,6 +129,7 @@ case "${1:-}" in
     check) check ;;
     permissions) permissions ;;
     stop) stop ;;
+    logs) logs ;;
     uninstall) uninstall ;;
     *) sed -n '3,5p' "$0" >&2; exit 2 ;;
 esac

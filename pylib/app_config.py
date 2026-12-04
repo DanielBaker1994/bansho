@@ -4,7 +4,7 @@
 
 DST (~/.config/bansho/commands.toml) is rebuilt on every install from the
 app's own DEFAULT (Contents/Resources/commands.default.toml) with the personal
-OVERRIDE (~/.config/bansho-local/commands.toml: tokens, paths, pins) laid on
+OVERRIDE (~/external/bansho/commands.toml: tokens, paths, pins) laid on
 top. App settings live in the app, not in an external file.
 
 The first time it meets an old hand-kept DST (no GENERATED header), personal
@@ -16,7 +16,7 @@ import sys
 
 from config_text import config_entry, config_section_header, config_setting
 
-HEADER = ("# GENERATED on install from the app + ~/.config/bansho-local/commands.toml. "
+HEADER = ("# GENERATED on install from the app + ~/external/bansho/commands.toml. "
           "Edits here are lost; personal keys (tokens, paths) go in that override.")
 PERSONAL_KEYS = {("jira", "enabled"), ("confluence", "enabled")}
 

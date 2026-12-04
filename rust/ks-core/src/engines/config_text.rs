@@ -55,6 +55,31 @@ fn cache_write(key: &str, value: &Value) {
     if let Ok(data) = serde_json::to_vec(value) {
         let _ = std::fs::write(dir.join(format!("config-{key}.json")), data);
     }
+    cache_prune(&dir, CACHE_KEEP);
+}
+
+/// How many `config-<fnv>.json` files to keep: every commands.toml edit makes new keys.
+const CACHE_KEEP: usize = 48;
+
+/// Remove all but the `keep` newest `config-*.json` files in `dir` (a pruned live entry is just a cache miss).
+fn cache_prune(dir: &std::path::Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            n.starts_with("config-") && n.ends_with(".json")
+        })
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    if files.len() <= keep {
+        return;
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, p) in files.into_iter().skip(keep) {
+        let _ = std::fs::remove_file(p);
+    }
 }
 
 fn parse_decoded_lines(raw: &Value) -> Vec<ConfigDecodedLine> {
@@ -197,6 +222,24 @@ mod tests {
     fn config_lines_keeps_trailing_empty() {
         assert_eq!(config_lines("a\nb\n"), vec!["a", "b", ""]);
         assert_eq!(config_lines(""), vec![""]);
+    }
+
+    #[test]
+    fn cache_prune_keeps_the_newest() {
+        let dir = std::env::temp_dir().join(format!("ks-cache-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..5 {
+            std::fs::write(dir.join(format!("config-{i}.json")), "{}").unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        std::fs::write(dir.join("other.json"), "{}").unwrap();
+        cache_prune(&dir, 2);
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, vec!["config-3.json", "config-4.json", "other.json"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

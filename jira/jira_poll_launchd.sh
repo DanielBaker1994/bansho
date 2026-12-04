@@ -8,7 +8,8 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-DIR="${WS_LOG_DIR:-$ROOT/logs/$(date +%Y_%m_%d)}"
+LOGS="$HOME/Library/Logs/bansho"; [ -e "$ROOT/bin/build-app.sh" ] && LOGS="$ROOT/logs"   # repo mode: the checkout's logs/
+DIR="${WS_LOG_DIR:-$LOGS/$(date +%Y_%m_%d)}"
 mkdir -p "$DIR" 2>/dev/null || true
 exec python3 "$HERE/jira_poll.py" --quiet \
     >>"$DIR/jira-poll-stdout.log" 2>>"$DIR/jira-poll-stderr.log"

@@ -1217,7 +1217,7 @@ pub fn read_config_text_at(path: &Path) -> Option<String> {
 }
 
 /// The personal overrides file, kept outside the repo in a sibling folder
-/// (`~/.config/bansho-local/commands.toml` — `~/.config/bansho`
+/// (`~/external/bansho/commands.toml` — `~/.config/bansho`
 /// is the repo itself; `WS_COMMANDS_OVERRIDE` moves it, an empty value turns
 /// it off). `bin/check-overrides.sh` (install / setup) reports the same path. Any key it sets wins over the same `[section]` key in
 /// the repo's commands.toml, which stays the full default/backup copy.
@@ -1232,7 +1232,7 @@ pub fn commands_override_path() -> Option<PathBuf> {
 /// THE folder for personal config: the commands.toml override, the Files
 /// pins, `jira/` (token + team) and `confluence/`. `$WS_CONFIG_DIR`, else
 /// `pylib/paths.json` `configDir` (the one place to change it), else
-/// `~/.config/bansho-local`.
+/// `~/external/bansho`.
 pub fn config_dir() -> PathBuf {
     if let Ok(p) = std::env::var("WS_CONFIG_DIR") {
         if !p.is_empty() {
@@ -1245,7 +1245,7 @@ pub fn config_dir() -> PathBuf {
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
         .and_then(|v| v.get("configDir").and_then(|s| s.as_str()).map(str::to_string));
-    let raw = from_json.unwrap_or_else(|| "~/.config/bansho-local".to_string());
+    let raw = from_json.unwrap_or_else(|| "~/external/bansho".to_string());
     match raw.strip_prefix("~/") {
         Some(rest) => PathBuf::from(format!("{home}/{rest}")),
         None => PathBuf::from(raw),

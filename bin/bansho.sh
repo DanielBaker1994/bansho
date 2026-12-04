@@ -26,7 +26,7 @@ fi
 LOG(){
   if [ "${WS_DEBUG:-}" = "1" ]; then
     _log_date=$(date '+%Y_%m_%d')
-    _log_dir="$ROOT/logs/$_log_date"
+    _log_dir="$HOME/Library/Logs/bansho/$_log_date"; [ -e "$ROOT/bin/build-app.sh" ] && _log_dir="$ROOT/logs/$_log_date"
     mkdir -p "$_log_dir" 2>/dev/null || true
     echo "$(date '+%H:%M:%S') $*" >>"$_log_dir/launch.log"
   fi

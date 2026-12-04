@@ -101,6 +101,9 @@ pub struct Paths {
     pub home_dir: String,
     pub asset_dir: String,
     pub user_dir: String,
+    /// Where the date dirs go: the checkout's `logs/` in repo mode, `$WS_HOME/logs` when WS_HOME is set
+    /// (tests, sandbox), else `~/Library/Logs/bansho` (~/.dotfiles/CONVENTIONS.md).
+    pub logs_root: String,
     pub tmp_dir: String,
     pub notes_socket_name: String,
     pub switcher_window_name: String,
@@ -148,6 +151,13 @@ impl Paths {
         } else {
             home_dir.clone()
         };
+        let logs_root = if is_repo_build {
+            format!("{bundle_parent_dir}/logs")
+        } else if ws_home.is_some_and(|h| !h.is_empty()) {
+            format!("{home_dir}/logs")
+        } else {
+            format!("{}/Library/Logs/bansho", home.unwrap_or(""))
+        };
 
         Paths {
             argv0: argv0.to_string(),
@@ -157,6 +167,7 @@ impl Paths {
             home_dir,
             asset_dir,
             user_dir,
+            logs_root,
             tmp_dir: popup_tmp_dir(tmpdir),
             notes_socket_name: NOTES_SOCKET_NAME.to_string(),
             switcher_window_name: SWITCHER_WINDOW_NAME.to_string(),
@@ -214,7 +225,7 @@ impl Paths {
         format!("{}.lock", self.quick_socket_path())
     }
 
-    /// The date-based log directory: `<user_dir>/logs/YYYY_MM_DD`.
+    /// The date-based log directory: `<logs_root>/YYYY_MM_DD`.
     /// `WS_LOG_DIR` overrides it entirely (tests / the MCP sandbox).
     pub fn logs_dir(&self) -> String {
         if let Ok(dir) = std::env::var("WS_LOG_DIR") {
@@ -222,7 +233,7 @@ impl Paths {
                 return dir;
             }
         }
-        format!("{}/logs/{}", self.user_dir, log_date_stamp())
+        format!("{}/{}", self.logs_root, log_date_stamp())
     }
 
     /// A log file inside today's [`logs_dir`]: `.../logs/YYYY_MM_DD/<name>.log`.

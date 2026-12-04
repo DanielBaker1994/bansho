@@ -69,7 +69,7 @@ In priority order:
 - Lives alongside Ghostty plus herdr panes, nvim, Webex, Outlook, and a
   corporate Jira and Confluence (Server/DC or Cloud).
 - Configured through `commands.toml` plus a personal override in
-  `~/.config/bansho-local/` (hand-edited or through the ws-settings
+  `~/external/bansho/` (hand-edited or through the ws-settings
   TUI). Themes, presets and header styles switch live.
 - Installed two ways: from the repo checkout (`make` / `make install`) or from the DMG
   (everyone else; `make dmg`). The hotkeys

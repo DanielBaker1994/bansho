@@ -571,8 +571,8 @@ A change made in the app (`save_config_values_with`, `ws-settings set`) to a GEN
 also written to the override, so it survives the next install. `bin/build-app.sh` rewrites
 only machine-specific defaults (save-path, Jira off, vim-bin); app settings ship as in the repo.
 **One personal config folder** (`configDir` in `pylib/paths.json`, or
-`$WS_CONFIG_DIR`; default `~/.config/bansho-local`, next to the app home
-`~/.config/bansho`). It holds everything machine-local:
+`$WS_CONFIG_DIR`; default `~/external/bansho`, with every other
+machine-local settings file under `~/external/`; moved from `~/.config/bansho-local` by `setup.sh install`). It holds everything machine-local:
 `commands.toml` (override), `files-favorites.json` (Files pins),
 `jira/config.json` + `jira/team.json` (token, chmod 600), `confluence/config.json`.
 Python resolves it in `jira_paths.CONFIG_DIR`; Rust in `config::config_dir()`

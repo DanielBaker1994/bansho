@@ -72,7 +72,7 @@ t "untouched rule follows the default" grep -q 'new default' "$WSH/rules/markdow
 t "deleted rule stays deleted" test ! -e "$WSH/rules/ask.md"
 
 echo "commands.toml is app-owned"
-LOCAL="$HOME/.config/bansho-local"
+LOCAL="$HOME/external/bansho"
 t "built from the app" bash -c "head -1 '$WSH/commands.toml' | grep -q '^# GENERATED'"
 mkdir -p "$LOCAL"
 printf '[screenshot]\nsave-path = "~/Shots"\n' > "$LOCAL/commands.toml"

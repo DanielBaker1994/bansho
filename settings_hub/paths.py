@@ -36,7 +36,7 @@ def commands_conf() -> str:
 
 
 def override_conf() -> str:
-    """The personal override (~/.config/bansho-local/commands.toml); "" = off."""
+    """The personal override (~/external/bansho/commands.toml); "" = off."""
     env = os.environ.get("WS_COMMANDS_OVERRIDE")
     if env is not None:
         return expand(env)
