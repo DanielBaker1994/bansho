@@ -84,7 +84,15 @@ pub enum QuickCmd {
     /// `pane-shot[\tWORDS]`: a terminal pane as a picture (same code as the
     /// main daemon's verb).
     PaneShot { words: Vec<String>, reply: Option<Reply> },
+    /// `open\tID`: run a palette command id exactly like a palette pick
+    /// (Lens forwards its Recent / Shots / Tools rows here).
+    Open { id: String },
 }
+
+/// Palette command ids the `open` verb accepts.
+pub const OPEN_IDS: &[&str] = &[
+    "paths", "screenshot-recents", "filefast", "text-table", "prettyprint", "find-window", "pane-shot", "screenshot",
+];
 
 // ---------------------------------------------------------------------------
 // Palette pick routing
@@ -324,6 +332,16 @@ impl CommandHandler for QuickHandler {
             "pane-shot" => {
                 let words = rest.split('\t').filter(|w| !w.is_empty()).map(str::to_string).collect();
                 (self.sink)(QuickCmd::PaneShot { words, reply: Some(reply) });
+                None
+            }
+            "open" => {
+                let id = rest.trim();
+                if OPEN_IDS.contains(&id) {
+                    (self.sink)(QuickCmd::Open { id: id.to_string() });
+                    reply.send("ok");
+                } else {
+                    reply.send(&format!("error: unknown id {id}"));
+                }
                 None
             }
             // reload / restart / window-shot: main daemon verbs.
@@ -721,6 +739,15 @@ mod appkit {
                 QuickCmd::Verb(LaunchVerb::Quit) => self.quit(),
                 QuickCmd::Screenshot { words, reply } => self.screenshot(words, reply),
                 QuickCmd::PaneShot { words, reply } => self.pane_shot(words, reply),
+                QuickCmd::Open { id } => {
+                    let own = std::process::id() as i32;
+                    if let Some(a) = crate::platform::frontmost_app().filter(|a| a.pid != own) {
+                        self.palette_return.set(Some(a.pid));
+                    }
+                    let action = PaletteAction::Command(id);
+                    self.pick_focus(&action);
+                    self.run_pick(action);
+                }
             }
         }
 
@@ -2313,6 +2340,7 @@ label = "AI"
                         r.send_bytes(b"PNGDATA");
                     }
                 }
+                QuickCmd::Open { id } => s2.lock().unwrap().push(format!("open {id}")),
                 QuickCmd::PaneShot { words, reply } => {
                     s2.lock().unwrap().push(format!("pane {words:?}"));
                     if let Some(r) = reply {
@@ -2340,12 +2368,19 @@ label = "AI"
         // pane-shot is served here too (no main app needed) and answers.
         let r = send_request(&sock, "pane-shot\t--copy", wait).unwrap();
         assert_eq!(String::from_utf8_lossy(&r).trim(), "/tmp/pane.png");
+        // open\tID runs a palette command; an unknown id is an error line.
+        let r = send_request(&sock, "open\tfilefast", wait).unwrap();
+        assert_eq!(String::from_utf8_lossy(&r).trim(), "ok");
+        let r = send_request(&sock, "open\tnope", wait).unwrap();
+        assert_eq!(String::from_utf8_lossy(&r).trim(), "error: unknown id nope");
         // Main-daemon verbs are refused, not silently dropped.
         let r = send_request(&sock, "window-shot", wait).unwrap();
         assert!(String::from_utf8_lossy(&r).starts_with("error:") || r.is_empty());
         let log = seen.lock().unwrap().clone();
         assert_eq!(log[0], "Toggle");
         assert_eq!(log[1], "Show");
+        assert!(log.contains(&"open filefast".to_string()), "{log:?}");
+        assert!(!log.iter().any(|l| l.contains("nope")), "{log:?}");
         assert!(log.contains(&"shot [] reply=false".to_string()), "{log:?}");
         assert!(log.contains(&"shot [\"--raw\"] reply=true".to_string()), "{log:?}");
         server.stop();
