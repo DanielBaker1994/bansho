@@ -12,8 +12,6 @@ use std::time::{Duration, Instant};
 use crate::app::hotkey;
 use crate::app::paths::Paths;
 use crate::app::socket::DaemonLock;
-use crate::engines::pane_shot::PaneShotArgs;
-use crate::engines::screenshot_annotations::ShotArgs;
 
 /// `ipcSocketTimeout`: how long a fire-and-forget launch message may take to connect.
 const IPC_TIMEOUT: Duration = Duration::from_secs(1);
@@ -24,9 +22,6 @@ pub enum Outcome {
     Exit(i32),
     /// Become the daemon, applying `mode` once it is up (`openCommand`).
     Daemon { mode: Option<String>, lock: DaemonLock },
-    /// Become the quick agent (`bansho quick [show|screenshot]`), which
-    /// owns Hyper+S / Hyper+X on its own socket and lock.
-    Quick { action: crate::app::quick::StartAction, lock: DaemonLock },
 }
 
 /// `sendLaunchMessage`: connect (bounded), write `name\n`, no reply.
@@ -108,52 +103,6 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
 
     let mut open_command: Option<String> = None;
     match arg1 {
-        // Hyper+S: the quick agent owns the palette. No agent = exit 1, and
-        // `bin/bansho.sh` cold-starts it (`quick show`).
-        Some("toggle") | Some("quick-toggle") => {
-            return Outcome::Exit(if send_launch_message(&paths.quick_socket_path(), "toggle") { 0 } else { 1 });
-        }
-        Some("quick-show") => {
-            return Outcome::Exit(if send_launch_message(&paths.quick_socket_path(), "show") { 0 } else { 1 });
-        }
-        Some("quick-quit") => {
-            return Outcome::Exit(if send_launch_message(&paths.quick_socket_path(), "quit") { 0 } else { not_running() });
-        }
-        Some("quick-state") => {
-            let Some(data) = send_request(&paths.quick_socket_path(), "state", Duration::from_secs(3)) else {
-                return Outcome::Exit(not_running());
-            };
-            let _ = std::io::stdout().write_all(&data);
-            return Outcome::Exit(0);
-        }
-        Some("quick") => {
-            // The agent: take its own lock, or hand the start action to the
-            // one already running (`open -n` always starts a second process).
-            let action = crate::app::quick::start_action(args.get(2).map(String::as_str));
-            if let Some(lock) = DaemonLock::try_acquire(paths.quick_lock_path()) {
-                return Outcome::Quick { action, lock };
-            }
-            // `quick resident` (the KeepAlive login item, via `open -W`): an
-            // agent is already up, so stand by until it exits and take over,
-            // instead of exiting (launchd would respawn us every 10 s).
-            if args.get(2).map(String::as_str) == Some("resident") {
-                if let Some(lock) = DaemonLock::acquire_blocking(paths.quick_lock_path()) {
-                    return Outcome::Quick { action, lock };
-                }
-                return Outcome::Exit(1);
-            }
-            let qsock = paths.quick_socket_path();
-            match action {
-                crate::app::quick::StartAction::Show => {
-                    send_launch_message(&qsock, "show");
-                }
-                crate::app::quick::StartAction::Screenshot => {
-                    send_launch_message(&qsock, "screenshot");
-                }
-                crate::app::quick::StartAction::None => {}
-            }
-            return Outcome::Exit(0);
-        }
         Some("jira-poll") => {
             let action = args.get(2).map(String::as_str).unwrap_or("toggle");
             if !["on", "off", "toggle", "setup", "dashboard"].contains(&action) {
@@ -199,50 +148,6 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
             }
             open_command = Some("setup".to_string());
         }
-        Some(verb @ ("screenshot" | "quick-screenshot")) => {
-            let words: Vec<String> = args[2..].to_vec();
-            let parsed = match ShotArgs::parse(&words) {
-                Ok(a) => a,
-                Err(p) => {
-                    eprintln!("bansho {verb}: {}", p.message);
-                    return Outcome::Exit(2);
-                }
-            };
-            let msg = std::iter::once("screenshot".to_string())
-                .chain(words.iter().cloned())
-                .collect::<Vec<_>>()
-                .join("\t");
-            // The quick agent first (it owns Hyper+X); `screenshot` then falls
-            // back to a running main daemon, `quick-screenshot` does not.
-            let mut targets = vec![paths.quick_socket_path()];
-            if verb == "screenshot" {
-                targets.push(sock.clone());
-            }
-            if parsed.wants_reply() {
-                for t in &targets {
-                    let Some(data) = send_request(t, &msg, Duration::from_secs(3600)) else { continue };
-                    if data.is_empty() {
-                        return Outcome::Exit(1);
-                    }
-                    let _ = std::io::stdout().write_all(&data);
-                    return Outcome::Exit(0);
-                }
-                return Outcome::Exit(not_running());
-            }
-            if targets.iter().any(|t| send_launch_message(t, &msg)) {
-                return Outcome::Exit(0);
-            }
-            if verb == "quick-screenshot" {
-                // No agent: exit 1. `bin/bansho.sh screenshot` (which
-                // calls this) cold-starts it; exec'ing the launcher from here
-                // would loop.
-                return Outcome::Exit(1);
-            }
-            exec_launcher(paths, "screenshot");
-            open_command = Some("screenshot".to_string());
-        }
-        // The quick agent first (always running), then the main daemon.
-        Some("pane-shot") => return Outcome::Exit(pane_shot(&[paths.quick_socket_path(), sock.clone()], &args[2..])),
         Some(mode) if hotkey::is_hotkey_mode(mode) => {
             if send_launch_message(&sock, mode) {
                 return Outcome::Exit(0);
@@ -291,50 +196,6 @@ pub fn run(args: &[String], paths: &Paths) -> Outcome {
             return Outcome::Exit(1);
         }
     }
-}
-
-/// `bansho pane-shot [ARGS]` (`-` reads the ANSI from stdin), sent to
-/// the first of `socks` that answers.
-fn pane_shot(socks: &[String], rest: &[String]) -> i32 {
-    let mut words: Vec<String> = rest.to_vec();
-    let mut tmp: Option<String> = None;
-    match PaneShotArgs::parse(&words) {
-        Ok(a) => {
-            if a.file.as_deref() == Some("-") {
-                if let Some(i) = words.iter().position(|w| w == "-") {
-                    let path = std::env::temp_dir()
-                        .join(format!("pane-shot-{}.ansi", std::process::id()))
-                        .to_string_lossy()
-                        .into_owned();
-                    let mut input = Vec::new();
-                    let _ = std::io::stdin().read_to_end(&mut input);
-                    let _ = std::fs::write(&path, &input);
-                    words[i] = path.clone();
-                    tmp = Some(path);
-                }
-            }
-        }
-        Err(p) => {
-            eprintln!("bansho pane-shot: {}", p.message);
-            return 2;
-        }
-    }
-    let msg = std::iter::once("pane-shot".to_string()).chain(words).collect::<Vec<_>>().join("\t");
-    let reply = socks.iter().find_map(|s| send_request(s, &msg, Duration::from_secs(60)));
-    if let Some(t) = tmp {
-        let _ = std::fs::remove_file(t);
-    }
-    let Some(data) = reply else {
-        return not_running();
-    };
-    let line = String::from_utf8_lossy(&data).trim().to_string();
-    if line.is_empty() || line.starts_with("error: ") {
-        let why = if line.is_empty() { "no answer" } else { &line[7..] };
-        eprintln!("bansho pane-shot: {why}");
-        return 1;
-    }
-    println!("{line}");
-    0
 }
 
 #[cfg(test)]

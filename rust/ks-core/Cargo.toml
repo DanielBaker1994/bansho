@@ -2,7 +2,7 @@
 name = "ks-core"
 version = "0.1.0"
 edition = "2021"
-description = "bansho shared core: platform seams, UI framework, engines and the views the quick agent uses (no dependency on ws-rs / host.rs)"
+description = "bansho shared core: platform seams, UI framework, engines (no dependency on ws-rs / host.rs)"
 license = "MIT"
 
 # ks-core carries the AppKit /

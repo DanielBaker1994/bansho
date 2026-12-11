@@ -2906,7 +2906,7 @@ mod daemon_ui {
     /// leave the user's app focused.
     fn pick_keeps_app(action: &PaletteAction) -> bool {
         let PaletteAction::Command(name) = action;
-        ks_core::app::quick::pick_keeps_app(name)
+        matches!(name.as_str(), "window" | "files" | "jira" | "confluence" | "ai" | "jira-config")
     }
 
     /// Re-activate the app Hyper+S was pressed over, *before* the palette is
