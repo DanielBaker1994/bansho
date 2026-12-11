@@ -22,16 +22,14 @@ pub enum MenuAction {
     ResetWindowSize,
     CloseWindow,
     Quit,
-    /// App ▸ Settings… (Cmd+,): opens `ws-settings`, as Hyper+/ does.
-    Settings,
     /// Status item "Open Bansho": there is no Dock icon to click.
     Open,
     /// Open the repo commands.toml (title shows its path).
     OpenConfig,
     /// Open (creating if missing) the personal override file.
     OpenOverrides,
-    /// Status item "Permissions…": the privacy-grants panel (menu bar only, not in any palette).
-    Permissions,
+    /// Status item "Health Checks": the streaming output panel (`tool:health-checks`).
+    HealthChecks,
 }
 
 impl MenuAction {
@@ -43,11 +41,10 @@ impl MenuAction {
             MenuAction::ResetWindowSize => 2,
             MenuAction::CloseWindow => 3,
             MenuAction::Quit => 4,
-            MenuAction::Settings => 5,
             MenuAction::Open => 6,
             MenuAction::OpenConfig => 7,
             MenuAction::OpenOverrides => 8,
-            MenuAction::Permissions => 9,
+            MenuAction::HealthChecks => 9,
             MenuAction::SetHeaderStyle(style) => {
                 let idx = HeaderStyle::ALL.iter().position(|s| *s == style).unwrap_or(0);
                 Self::HEADER_STYLE_BASE + idx as i64
@@ -62,11 +59,10 @@ impl MenuAction {
             2 => MenuAction::ResetWindowSize,
             3 => MenuAction::CloseWindow,
             4 => MenuAction::Quit,
-            5 => MenuAction::Settings,
             6 => MenuAction::Open,
             7 => MenuAction::OpenConfig,
             8 => MenuAction::OpenOverrides,
-            9 => MenuAction::Permissions,
+            9 => MenuAction::HealthChecks,
             i if i >= Self::HEADER_STYLE_BASE => {
                 let idx = (i - Self::HEADER_STYLE_BASE) as usize;
                 MenuAction::SetHeaderStyle(*HeaderStyle::ALL.get(idx)?)
@@ -297,7 +293,7 @@ pub fn build_menu_spec(settings: &MenuSettings) -> MenuSpec {
         items.push(MenuNode::Separator);
     }
     items.push(MenuNode::Submenu(header_style_submenu(settings.header_style)));
-    items.push(MenuNode::Item(MenuItemSpec::action(MenuAction::Permissions, "Permissions\u{2026}")));
+    items.push(MenuNode::Item(MenuItemSpec::action(MenuAction::HealthChecks, "Health Checks")));
     items.push(MenuNode::Separator);
 
     items.push(MenuNode::Item(
@@ -626,13 +622,6 @@ mod appkit {
         let app_menu = NSMenu::new(mtm);
         add_leaf(mtm, &app_menu, "About Bansho", Some(sel!(orderFrontStandardAboutPanel:)), "");
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        if let Some(target) = target {
-            // Every Mac app: Settings… on Cmd+, (opens ws-settings).
-            let item = add_leaf(mtm, &app_menu, "Settings\u{2026}", Some(sel!(menuAction:)), ",");
-            item.setTag(MenuAction::Settings.id() as isize);
-            unsafe { item.setTarget(Some(as_any(target))) };
-            app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        }
         add_leaf(mtm, &app_menu, "Hide", Some(sel!(hide:)), "h");
         add_leaf(mtm, &app_menu, "Hide Others", Some(sel!(hideOtherApplications:)), "h")
             .setKeyEquivalentModifierMask(objc2_app_kit::NSEventModifierFlags::Command | objc2_app_kit::NSEventModifierFlags::Option);
@@ -698,11 +687,10 @@ mod tests {
             MenuAction::ResetWindowSize,
             MenuAction::CloseWindow,
             MenuAction::Quit,
-            MenuAction::Settings,
             MenuAction::Open,
             MenuAction::OpenConfig,
             MenuAction::OpenOverrides,
-            MenuAction::Permissions,
+            MenuAction::HealthChecks,
         ];
         let mut seen = std::collections::HashSet::new();
         for action in actions {
@@ -730,7 +718,7 @@ mod tests {
         let spec = build_menu_spec(&MenuSettings::default());
         assert_eq!(
             spec.top_titles(),
-            vec!["Open Bansho", "—", "Header Bar Style", "Permissions…", "—", "Close Window", "—", "Quit"]
+            vec!["Open Bansho", "—", "Header Bar Style", "Health Checks", "—", "Close Window", "—", "Quit"]
         );
         // The header-style submenu is a direct top-level node now that the
         // single-child "Global Window Options" wrapper is gone.

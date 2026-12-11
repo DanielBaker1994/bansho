@@ -90,42 +90,6 @@ popup-height-fraction = 0.40
 popup-anchor = "top-right"
 popup-inset = 16
 
-[text-table]
-enabled = true
-type = "shell"
-label = "Text to Table"
-icon = "notes"
-aliases = "table, ocr table, outlook table"
-save-dir = "/tmp/text-table"
-close-on-copy = true
-width = 900
-height = 600
-
-
-[filefast]
-enabled = true
-sticky = true
-float = true
-type = "shell"
-label = "Create File"
-icon = "notes"
-save-dir = "/tmp/filefast"
-script = "mkdir -p \"$FF_DIR\" && cat > \"$FF_DIR/$FF_NAME\" && printf %s \"$FF_DIR/$FF_NAME\" | pbcopy && printf %s \"$FF_DIR/$FF_NAME\""
-aliases = "quickfiles, quick files"
-
-
-[find-window]
-enabled = true
-type = "shell"
-label = "Find Window PID"
-icon = "scope"
-# seconds to wait after picking it (point the mouse at the stray window, or focus it), then run script; decimals ok
-delay = 2
-script = "~/.config/bansho/bin/winwatch.sh --pids2"
-# seconds the kill dialog stays up before giving up
-dialog-seconds = 30
-aliases = "pid, window pid, stray window"
-
 [pane-find]
 rows = 12
 width = 640
@@ -566,28 +530,6 @@ bansho = "*:app"
 "screenshot: Shift while drawing" = "snap angles / square"
 "screenshot: Shift / Cmd + drag a handle" = "mirror resize / keep aspect"
 "screenshot: Esc / Cmd+Q" = "one step back (text, wheel, panel, object, tool), then exit"
-
-[prettyprint]
-enabled = true
-label = "Pretty Print"
-type = "shell"
-title = ""
-icon = "notes"
-
-save-dir = "/tmp/"
-syntax-highlight = true
-
-[permissions]
-enabled = true
-label = "Permissions"
-type = "output"
-panel = true
-title = ""
-icon = "lock"
-aliases = "perms, privacy, full disk access, screen recording, accessibility"
-width = 760
-height = 460
-font = "SF Mono"
 
 [health-checks]
 enabled = true

@@ -24,8 +24,6 @@ use crate::app::config::{self, AppSettings, HeaderStyle};
 use crate::app::hotkey;
 use crate::app::paths::Paths;
 #[allow(unused_imports)]
-pub(crate) use ks_core::app::find_window::{run_find_window, ToastFn};
-#[allow(unused_imports)]
 pub(crate) use ks_core::app::sections::{
     label_of, parse_sections, parse_sections_ordered, section_flag, strip_comment, tri_pure,
     unquote_value, COMMAND_SECTION_SKIPS,
@@ -1445,11 +1443,9 @@ impl SwitcherController {
                     let _ = self.do_host_action("paths:show");
                 }
             }
-            "health" | "health-checks" | "prettyprint" | "filefast" | "text-table" | "permissions" => {
+            "health" | "health-checks" => {
                 self.toggle_tool(name);
             }
-            // Palette ▸ Pane Shot (the quick agent runs the same code).
-            "pane-shot" => self.pane_shot_message("", None),
             _ => {
                 self.inner
                     .lock()
@@ -2785,7 +2781,7 @@ mod daemon_ui {
     struct PanelState {
         /// The `/paths` shelf tool window.
         paths: Option<PathsWindow>,
-        /// The `openTool` panels (prettyprint / filefast / health-checks).
+        /// The `openTool` panels (health-checks).
         tools: HashMap<String, ToolPanel>,
         /// When each tool panel was opened (the `reclaimToolKey` window).
         tool_opened_at: HashMap<String, f64>,
@@ -3282,13 +3278,6 @@ mod daemon_ui {
             h::set_cancel_click_rename_hook(|| cancel_click_rename());
             h::set_popup_file_actions_hook(|path, sheet| popup_file_menu_actions(path, sheet));
             h::set_popup_rename_hook(|path, name| popup_rename_commit(path, name));
-            let c_tt = controller.clone();
-            h::set_open_text_table_hook(move || {
-                let c = c_tt.clone();
-                crate::platform::run_on_main(move || {
-                    let _ = c.do_host_action("tool:text-table");
-                });
-            });
         }
         // Held for the delayed `prewarm()` (the `controller` itself moves into
         // the UI ivars below).
@@ -4175,7 +4164,7 @@ mod daemon_ui {
             }
         }
 
-        /// `openTool` for the prettyprint / filefast / health-checks panels.
+        /// `openTool` for the health-checks panel.
         fn open_tool(&self, kind: ToolKind) {
             let Some(mtm) = MainThreadMarker::new() else {
                 return;
@@ -4704,14 +4693,6 @@ return Some(true)
         /// typing still reaches their search fields.
         fn route_overlay_key(&self, event: &NSEvent) -> bool {
             use objc2_app_kit::NSEventModifierFlags;
-            // The Create File panel owns its own keys (Tab flips name <->
-            // paste). A palette/switcher that still believes it has the key
-            // must not eat Tab out from under it.
-            if let Some(mtm) = objc2::MainThreadMarker::new() {
-                if event.window(mtm).is_some_and(|w| w.title().to_string() == "filefast") {
-                    return false;
-                }
-            }
             if self.paths_key(event) {
                 return true;
             }
@@ -9476,7 +9457,7 @@ mod tests {
         CONF_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    const REQUIRED: [&str; 18] = [
+    const REQUIRED: &[&str] = &[
         "view",
         "visible",
         "active",
@@ -9529,7 +9510,7 @@ mod tests {
         let c = controller();
         let s = c.state_json();
         let obj = s.as_object().expect("state is an object");
-        for k in REQUIRED {
+        for k in REQUIRED.iter().copied() {
             assert!(obj.contains_key(k), "missing top-level key: {k}");
         }
     }
@@ -9677,8 +9658,9 @@ mod tests {
         assert!(c.state_json()["tools"].get("nope").is_none());
         let err = c.do_action("tool:").unwrap();
         assert_eq!(err["error"], json!("not a tool panel: "));
-        assert_eq!(c.do_action("tool:prettyprint"), None);
-        assert_eq!(c.state_json()["tools"]["prettyprint"]["shown"], json!(true));
+        assert!(c.do_action("tool:prettyprint").unwrap()["error"].is_string(), "moved to Lens");
+        assert_eq!(c.do_action("tool:health-checks"), None);
+        assert_eq!(c.state_json()["tools"]["health-checks"]["shown"], json!(true));
     }
 
     #[test]
@@ -10309,13 +10291,13 @@ enabled = false
 [shortcuts]
 ctrl+j = x
 
-[filefast]
+[health-checks]
 enabled = true
 
 [paths]
 enabled = true
 ";
-        assert_eq!(count_commands(text), 3, "jira + filefast + paths");
+        assert_eq!(count_commands(text), 3, "jira + health-checks + paths");
         assert_eq!(count_commands("custom = echo hi\n"), 1, "top-level command");
         assert_eq!(count_commands(""), 0);
     }

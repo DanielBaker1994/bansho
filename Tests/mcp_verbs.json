@@ -115,7 +115,7 @@
     },
     {
       "verb": "tool:",
-      "grammar": "tool:<panel> (paths|health|health-checks|prettyprint|filefast|text-table|…)",
+      "grammar": "tool:<panel> (health|health-checks)",
       "happy": ["tool:health"],
       "bad": ["tool:bogus"],
       "bad_error": "not a tool panel",

@@ -6,7 +6,6 @@ pub mod pathfmt;
 pub mod config;
 pub mod hotkey;
 pub mod menu;
-pub mod find_window;
 pub mod sections;
 pub mod hooks;
 pub mod registry;
