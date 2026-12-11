@@ -9482,12 +9482,10 @@ mod tests {
         "active",
         "keyWindow",
         "windows",
-        "palette",
         "views",
         "hideOnFocusLoss",
         "escHides",
         "pid",
-        "paletteCommands",
         "pane",
         "screenshot",
         "paneShot",
@@ -9543,7 +9541,6 @@ mod tests {
         let s = c.state_json();
         assert_eq!(s["view"], json!(""));
         assert_eq!(s["visible"], json!(false));
-        assert_eq!(s["palette"], json!(false));
         assert!(s["escHides"].is_object());
         for v in ESC_VIEWS {
             assert_eq!(s["escHides"][v.raw()], json!(false));
@@ -9762,7 +9759,7 @@ mod tests {
         c.install_waker(Arc::new(move || {
             n2.fetch_add(1, Ordering::SeqCst);
         }));
-        c.do_action("switcher");
+        c.toggle_command("jira-setup");
         assert_eq!(n.load(Ordering::SeqCst), 1);
         c.post_main(|| {});
         assert_eq!(n.load(Ordering::SeqCst), 2, "post_main wakes too");
