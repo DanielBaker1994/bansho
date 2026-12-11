@@ -7,7 +7,6 @@ pub mod polish;
 pub mod path_shelf;
 pub mod recent_files;
 pub mod screenshot_annotations;
-pub mod switcher_status;
 pub mod text_edit_keys;
 pub mod ansi_render;
 pub mod screenshot_text;

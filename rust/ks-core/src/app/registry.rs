@@ -156,37 +156,12 @@ pub struct NavIcon {
     pub image_key: Option<String>,
 }
 
-/// One palette command (mirrors the `paletteCommands` rows).
-#[derive(Clone, Debug)]
-pub struct PaletteCommand {
-    pub id: String,
-    pub title: String,
-    pub section: String,
-    pub in_palette: bool,
-}
-
-impl PaletteCommand {
-    pub fn new(id: impl Into<String>, title: impl Into<String>, section: impl Into<String>) -> Self {
-        PaletteCommand {
-            id: id.into(),
-            title: title.into(),
-            section: section.into(),
-            in_palette: true,
-        }
-    }
-    pub fn hidden(mut self) -> Self {
-        self.in_palette = false;
-        self
-    }
-}
-
 type TestDo = Box<dyn Fn(&str) -> Option<Value> + Send + Sync>;
 
 /// The cross-view registry. The host owns one; view modules register into it.
 #[derive(Default)]
 pub struct Registry {
     nav_icons: Vec<NavIcon>,
-    palette: Vec<PaletteCommand>,
     test_tables: Vec<TestDo>,
 }
 
@@ -218,21 +193,6 @@ impl Registry {
             .iter()
             .find(|n| n.view == view || (n.view.is_jira() && view.is_jira()))
             .map(|n| n.id)
-    }
-
-    pub fn add_palette(&mut self, cmd: PaletteCommand) {
-        self.palette.push(cmd);
-    }
-
-    /// Replace the palette rows (the host populates them from commands.toml,
-    /// mirroring `SwitcherController.paletteCommands()`).
-    pub fn set_palette(&mut self, commands: Vec<PaletteCommand>) {
-        self.palette = commands;
-    }
-
-    /// Palette rows for the switcher, preserving registration order.
-    pub fn palette_commands(&self) -> Vec<&PaletteCommand> {
-        self.palette.iter().filter(|c| c.in_palette).collect()
     }
 
     /// Register a `do:ACTION` table. Each is asked in turn; first `Some` wins,
@@ -328,10 +288,6 @@ mod tests {
         assert_eq!(r.nav_icons().len(), 3);
         assert_eq!(r.nav_on_id_for(SlotView::Detail), Some(61));
         assert_eq!(r.nav_on_id_for(SlotView::Ai), Some(66));
-
-        r.add_palette(PaletteCommand::new("ai", "AI", "views"));
-        r.add_palette(PaletteCommand::new("jira-cfg", "Jira Config", "views").hidden());
-        assert_eq!(r.palette_commands().len(), 1);
     }
 
     #[test]

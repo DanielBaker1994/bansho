@@ -16,7 +16,7 @@ use std::thread;
 
 use serde_json::{json, Value};
 
-use crate::app::registry::{PaletteCommand, RectI, Registry, SlotMember, SlotView};
+use crate::app::registry::{RectI, Registry, SlotMember, SlotView};
 use crate::engines::ai_format::{PaneMode, PasteTarget, RichText};
 use ks_core::engines::polish;
 

@@ -6,7 +6,6 @@
 //! with its search field and row buttons on macOS.
 
 use crate::engines::list_filter::FuzzyIndex;
-use crate::engines::switcher_status::SwitcherStatus;
 use crate::ui::chrome::Rect;
 use serde_json::{json, Value};
 
@@ -147,34 +146,11 @@ pub fn row_summary(row: &SwitchRow) -> String {
     format!("{number}   {}{location}{current}", row.name)
 }
 
-/// True when a query enters palette command mode — i.e. it starts with `/`
-/// (leading whitespace ignored), mirroring the Swift `/` split (`q.hasPrefix("/")`).
-pub fn is_command_query(query: &str) -> bool {
-    query.trim_start().starts_with('/')
-}
-
-/// Indices into `commands` (`(name, title)` pairs) matching the `/` query, in
-/// fuzzy-ranked order. An empty `/` (or `/ `) lists every command.
-pub fn filter_commands(commands: &[(String, String)], query: &str) -> Vec<usize> {
-    let q = query.trim_start();
-    let q = q.strip_prefix('/').unwrap_or(q).trim();
-    if q.is_empty() {
-        return (0..commands.len()).collect();
-    }
-    let texts: Vec<String> = commands
-        .iter()
-        .map(|(name, title)| format!("{title} {name}"))
-        .collect();
-    FuzzyIndex::new(&texts).ranked(q)
-}
-
-/// The pick / command / close callbacks, shared with the AppKit rows (a row
+/// The pick / close callbacks, shared with the AppKit rows (a row
 /// click picks without going through the host's key router).
 #[derive(Default)]
 pub struct SwitchCallbacks {
     pub on_pick: Option<Box<dyn FnMut(i64)>>,
-    /// Called with the command name when a command row is picked (`/` mode).
-    pub on_command: Option<Box<dyn FnMut(String)>>,
     /// Called (alongside hiding) when Esc cancels the panel.
     pub on_close: Option<Box<dyn FnMut()>>,
 }
@@ -185,8 +161,6 @@ pub struct ViewSwitcherPanel {
     pub current_query: String,
     pub selection: usize,
     pub shown: bool,
-    /// Palette commands for `/` command mode as `(name, title)` pairs.
-    pub commands: Vec<(String, String)>,
     pub callbacks: std::rc::Rc<std::cell::RefCell<SwitchCallbacks>>,
     /// The query the cursor was last placed for (a change resets it).
     seen_query: String,
@@ -286,11 +260,6 @@ impl ViewSwitcherPanel {
     /// Return: the selected row's nav id (the filtered list's selection
     /// index).
     pub fn accept(&self) -> Option<i64> {
-        // `/` mode picks a command, never a view: "/" fuzzy-matched Files'
-        // "~/files" and opened it.
-        if self.command_mode() {
-            return None;
-        }
         let idx = self.filter(&self.live_query());
         let i = idx
             .iter()
@@ -299,14 +268,9 @@ impl ViewSwitcherPanel {
         idx.get(i).map(|j| self.rows[*j].nav_id)
     }
 
-    /// The matching views in view mode (indices into `rows`); `/` command
-    /// mode has none.
+    /// The matching views (indices into `rows`).
     pub fn entries(&self) -> Vec<usize> {
-        let q = self.live_query();
-        if is_command_query(&q) {
-            return Vec::new();
-        }
-        self.filter(&q)
+        self.filter(&self.live_query())
     }
 
     /// The cursor's position in `list`.
@@ -372,25 +336,9 @@ impl ViewSwitcherPanel {
     }
 
     /// True when the current search text starts with `/` (palette command mode).
-    pub fn command_mode(&self) -> bool {
-        is_command_query(&self.live_query())
-    }
-
-    /// Store the palette commands (`(name, title)` pairs) used in `/` mode.
-    pub fn set_commands(&mut self, commands: Vec<(String, String)>) {
-        self.commands = commands;
-        self.sync_ui();
-    }
-
-    /// Wire the pick and command callbacks.
-    pub fn set_callbacks(
-        &mut self,
-        on_pick: Box<dyn FnMut(i64)>,
-        on_command: Box<dyn FnMut(String)>,
-    ) {
-        let mut cb = self.callbacks.borrow_mut();
-        cb.on_pick = Some(on_pick);
-        cb.on_command = Some(on_command);
+    /// Wire the pick callback.
+    pub fn set_callbacks(&mut self, on_pick: Box<dyn FnMut(i64)>) {
+        self.callbacks.borrow_mut().on_pick = Some(on_pick);
     }
 
     /// Wire the Esc/close callback.
@@ -410,20 +358,12 @@ impl ViewSwitcherPanel {
     }
 
     /// The currently displayed rows as strings: filtered view summaries
-    /// (`"Name|location"`) in view mode, or the command titles in `/` mode.
+    /// (`"Name|location"`).
     pub fn display_rows(&self) -> Vec<String> {
-        let query = self.live_query();
-        if is_command_query(&query) {
-            filter_commands(&self.commands, &query)
-                .into_iter()
-                .map(|i| self.commands[i].1.clone())
-                .collect()
-        } else {
-            self.filter(&query)
-                .into_iter()
-                .map(|i| self.rows[i].summary())
-                .collect()
-        }
+        self.filter(&self.live_query())
+            .into_iter()
+            .map(|i| self.rows[i].summary())
+            .collect()
     }
 
     /// `testState()` shape for the socket, keeping the Swift form
@@ -499,17 +439,13 @@ mod switch_ui {
     #[derive(Default)]
     struct DrawModel {
         rows: Vec<SwitchRow>,
-        commands: Vec<(String, String)>,
-        /// Indices into `commands` (`/` mode).
-        visible: Vec<usize>,
-        /// View mode: the matching views (indices into `rows`).
+        /// The matching views (indices into `rows`).
         entries: Vec<usize>,
-        command_mode: bool,
     }
 
     impl DrawModel {
         fn len(&self) -> usize {
-            if self.command_mode { self.visible.len() } else { self.entries.len() }
+            self.entries.len()
         }
     }
 
@@ -620,18 +556,9 @@ mod switch_ui {
 
         /// Mirror the panel model into the drawn rows and resize to fit.
         pub fn sync(&self, p: &ViewSwitcherPanel) {
-            let q = self.query();
-            let command_mode = is_command_query(&q);
-            let visible = if command_mode { filter_commands(&p.commands, &q) } else { Vec::new() };
             let entries = p.entries();
-            let sel = if command_mode { 0 } else { p.cursor_pos(&entries) };
-            *self.model.borrow_mut() = DrawModel {
-                rows: p.rows.clone(),
-                commands: p.commands.clone(),
-                visible,
-                entries,
-                command_mode,
-            };
+            let sel = p.cursor_pos(&entries);
+            *self.model.borrow_mut() = DrawModel { rows: p.rows.clone(), entries };
             let n = self.model.borrow().len();
             self.list.set_rows(n, sel);
             self.resize(n);
@@ -641,13 +568,8 @@ mod switch_ui {
         fn refilter(&self, q: &str) {
             let n = {
                 let mut m = self.model.borrow_mut();
-                m.command_mode = is_command_query(q);
-                if m.command_mode {
-                    m.visible = filter_commands(&m.commands, q);
-                } else {
-                    let tmp = ViewSwitcherPanel { rows: m.rows.clone(), ..ViewSwitcherPanel::new() };
-                    m.entries = tmp.filter(q);
-                }
+                let tmp = ViewSwitcherPanel { rows: m.rows.clone(), ..ViewSwitcherPanel::new() };
+                m.entries = tmp.filter(q);
                 (m.len(), 0)
             };
             let (n, sel) = n;
@@ -681,25 +603,16 @@ mod switch_ui {
 
         /// The row at visible position `pos` was clicked / accepted.
         fn pick_visible(&self, pos: usize) {
-            let (command, nav) = {
+            let nav = {
                 let m = self.model.borrow();
-                if m.command_mode {
-                    let Some(&i) = m.visible.get(pos) else { return };
-                    (m.commands.get(i).map(|c| c.0.clone()), None)
-                } else {
-                    match m.entries.get(pos) {
-                        Some(i) => (None, m.rows.get(*i).map(|r| r.nav_id)),
-                        None => return,
-                    }
+                match m.entries.get(pos) {
+                    Some(i) => m.rows.get(*i).map(|r| r.nav_id),
+                    None => return,
                 }
             };
             self.panel.orderOut(None);
             let mut cb = self.callbacks.borrow_mut();
-            if let Some(name) = command {
-                if let Some(f) = cb.on_command.as_mut() {
-                    f(name);
-                }
-            } else if let Some(id) = nav {
+            if let Some(id) = nav {
                 if let Some(f) = cb.on_pick.as_mut() {
                     f(id);
                 }
@@ -714,14 +627,9 @@ mod switch_ui {
             use crate::ui::chrome::Rect;
             let c = &self.colors;
             let m = self.model.borrow();
-            let i = if m.command_mode {
-                let Some(&i) = m.visible.get(pos) else { return };
-                i
-            } else {
-                match m.entries.get(pos) {
-                    Some(i) => *i,
-                    None => return,
-                }
+            let i = match m.entries.get(pos) {
+                Some(i) => *i,
+                None => return,
             };
             let inner = Rect::new(rect.x + 6.0, rect.y + 2.0, rect.width - 12.0, rect.height - 4.0);
             // Mouse feedback parity with the files/jira lists.
@@ -729,13 +637,6 @@ mod switch_ui {
             let mono = style::mono_font(11.0, Weight::Regular);
             let mut x = inner.x + 12.0;
             let band = |x: f64, w: f64| Rect::new(x, inner.y, w.max(0.0), inner.height);
-            if m.command_mode {
-                let (name, title) = &m.commands[i];
-                let nw = style::draw_text_left(title, band(x, 260.0), &style::system_font(13.0, Weight::Medium), c.text);
-                x += nw.max(160.0) + 10.0;
-                style::draw_text_left(&format!("/{name}"), band(x, inner.max_x() - x - 8.0), &style::system_font(12.0, Weight::Regular), c.dim);
-                return;
-            }
             let r = &m.rows[i];
             let num = if r.number > 0 { r.number.to_string() } else { " ".into() };
             style::draw_text_left(&num, band(x, 14.0), &mono, c.dim);
@@ -752,194 +653,6 @@ mod switch_ui {
 }
 
 // ---------------------------------------------------------------------------
-// The `show` command palette (Hyper+S: the `[app] palette` commands)
-// ---------------------------------------------------------------------------
-
-/// One row of the palette's list: a command `(id, label)`.
-#[derive(Clone, Debug, PartialEq)]
-pub enum PaletteRow {
-    Command(String, String),
-}
-
-/// Cmd+1…9 in the palette: the row index for a digit key code.
-pub fn palette_digit(code: u16) -> Option<usize> {
-    [18u16, 19, 20, 21, 23, 22, 26, 28, 25].iter().position(|&c| c == code)
-}
-
-/// What the Hyper+S palette does with one key press while it owns the keyboard.
-/// The single key grammar shared by the main daemon (`host.rs`) and the quick agent
-/// (`app/quick.rs`); everything not listed falls through to the filter field.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PaletteKey {
-    /// Esc on an empty query: close the palette.
-    Close,
-    /// Esc with a live query: clear it instead of hiding.
-    ClearQuery,
-    /// Return / Enter / Cmd+1…9: run a row (`PalettePanel::key` picks which).
-    Accept,
-    /// Up/Down, Tab, Ctrl+N/P, Cmd+Up/Down, and Left/Right on an empty query.
-    Navigate,
-    /// Not a palette key: let the field editor have it.
-    Ignore,
-}
-
-/// Classify a key press for the palette. `query_empty` = the live filter text is blank.
-pub fn palette_key(code: u16, ctrl: bool, shift: bool, cmd: bool, opt: bool, query_empty: bool) -> PaletteKey {
-    use crate::ui::popup::{KEY_DOWN, KEY_ESC, KEY_RETURN, KEY_TAB, KEY_UP};
-    let cmd_only = cmd && !ctrl && !opt && !shift;
-    let plain = !cmd && !ctrl && !opt && !shift;
-    if code == KEY_ESC {
-        if query_empty { PaletteKey::Close } else { PaletteKey::ClearQuery }
-    } else if code == KEY_RETURN
-        || code == 76
-        || (plain && query_empty && palette_digit(code).is_some())
-        || (cmd_only && palette_digit(code).is_some())
-    {
-        PaletteKey::Accept
-    } else if cmd_only && matches!(code, KEY_DOWN | KEY_UP) {
-        PaletteKey::Navigate
-    } else if matches!(code, KEY_DOWN | KEY_UP | KEY_TAB)
-        || (matches!(code, 45 | 35) && ctrl)
-        // Left/Right switch panes only on an empty query; otherwise they move the caret.
-        || (matches!(code, 123 | 124) && query_empty)
-    {
-        PaletteKey::Navigate
-    } else {
-        PaletteKey::Ignore
-    }
-}
-
-/// What accepting a row does (`accept(_:)`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum PaletteAction {
-    Command(String),
-}
-
-/// The Hyper+S palette model: the `[app] palette` commands, the fuzzy filter,
-/// the cursor and the accept decision. Pure; the panel draws it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct PaletteModel {
-    pub commands: Vec<(String, String)>,
-    pub query: String,
-    pub selection: usize,
-    pub shown: bool,
-    /// The status row's data (`SwitcherController.status`; gathered off-main).
-    pub status: SwitcherStatus,
-    /// The last filtered query (a change resets the selection).
-    last_query: String,
-}
-
-impl PaletteModel {
-    pub fn new(commands: Vec<(String, String)>) -> Self {
-        PaletteModel { commands, ..Default::default() }
-    }
-
-    /// Update the query; a change resets the selection.
-    pub fn set_query(&mut self, query: &str) {
-        let q = query.trim().to_lowercase();
-        if q != self.last_query {
-            self.last_query = q;
-            self.selection = 0;
-        }
-        self.query = query.to_string();
-    }
-
-    /// The commands the query keeps, best first (a leading `/` is ignored).
-    pub fn rows(&self) -> Vec<PaletteRow> {
-        let q = self.query.trim().to_lowercase();
-        let t = q.trim_start_matches('/').trim().to_string();
-        if t.is_empty() {
-            self.commands
-                .iter()
-                .map(|(n, l)| PaletteRow::Command(n.clone(), l.clone()))
-                .collect()
-        } else {
-            let texts: Vec<String> = self
-                .commands
-                .iter()
-                .map(|(name, label)| format!("{label} {name}"))
-                .collect();
-            let mut idx = FuzzyIndex::new(&texts);
-            idx.ranked(&t)
-                .into_iter()
-                .map(|i| PaletteRow::Command(self.commands[i].0.clone(), self.commands[i].1.clone()))
-                .collect()
-        }
-    }
-
-    /// `moveCursor(_:)` — wrap around the list.
-    pub fn move_cursor(&mut self, d: i64) {
-        let n = self.rows().len();
-        if n == 0 {
-            return;
-        }
-        let cur = self.selection.min(n - 1) as i64;
-        self.selection = (cur + d).rem_euclid(n as i64) as usize;
-    }
-
-    /// `accept(_:)` — the selected row's command.
-    pub fn accept(&self) -> Option<PaletteAction> {
-        self.rows().get(self.selection).map(|r| match r {
-            PaletteRow::Command(name, _) => PaletteAction::Command(name.clone()),
-        })
-    }
-
-    /// `switcherKey(_:_:)`: ↑ ↓ / Ctrl+N,P / Tab, Shift+Tab / Return.
-    /// Returns the accept action when Return fires.
-    pub fn key(&mut self, code: u16, ctrl: bool, shift: bool, cmd: bool, opt: bool) -> Option<PaletteAction> {
-        if cmd && !ctrl && !opt && !shift {
-            // Raycast / Alfred: Cmd+1…9 runs the Nth row, Cmd+↑ / Cmd+↓ jump
-            // to the first / last.
-            let n = self.rows().len();
-            if let Some(i) = palette_digit(code) {
-                if i < n {
-                    self.selection = i;
-                    return self.accept();
-                }
-                return None;
-            }
-            match code {
-                126 => self.selection = 0,
-                125 => self.selection = n.saturating_sub(1),
-                _ => {}
-            }
-            return None;
-        }
-        if cmd || opt {
-            return None;
-        }
-        // Bare 1…9 runs the Nth row directly when the search query is empty.
-        if !ctrl && !shift && self.query.trim().is_empty() {
-            if let Some(i) = palette_digit(code) {
-                let n = self.rows().len();
-                if i < n {
-                    self.selection = i;
-                    return self.accept();
-                }
-                return None;
-            }
-        }
-        match (code, ctrl) {
-            (125, false) | (45, true) => {
-                self.move_cursor(1);
-                None
-            }
-            (126, false) | (35, true) => {
-                self.move_cursor(-1);
-                None
-            }
-            // One list: Tab just moves down (Shift+Tab up).
-            (48, false) => {
-                self.move_cursor(if shift { -1 } else { 1 });
-                None
-            }
-            (36, _) | (76, _) => self.accept(),
-            _ => None,
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Snapshot / Event contract (Wave 3 frontend contract; pure, no cfg)
 // ---------------------------------------------------------------------------
 
@@ -948,9 +661,6 @@ impl PaletteModel {
 pub enum SwitcherRow {
     /// A view row (the Ctrl+B W switcher, view mode).
     View(SwitchRow),
-    /// A command row (the Hyper+S palette, and the Ctrl+B W switcher's `/`
-    /// command mode).
-    Command { name: String, title: String },
 }
 
 /// Everything a switcher / palette panel draws, pushed by the model.
@@ -962,10 +672,6 @@ pub struct SwitcherSnapshot {
     pub selection: usize,
     pub query: String,
     pub shown: bool,
-    /// True in the switcher's `/` command mode.
-    pub command_mode: bool,
-    /// The palette's status row (the Ctrl+B W switcher has none).
-    pub status: Option<SwitcherStatus>,
 }
 
 /// Clicks / typing / keys reported to the owner.
@@ -980,38 +686,16 @@ pub enum SwitcherEvent {
     Move(i64),
     /// Esc: close (a live palette query clears instead).
     Escape,
-    /// The status row's fresh data arrived (`SwitcherController.onShow`).
-    Status(SwitcherStatus),
 }
 
 impl ViewSwitcherPanel {
-    /// Everything the panel draws: the filtered rows (view or `/` command
-    /// mode) plus the live query and selection as the lone visible index.
+    /// Everything the panel draws: the filtered rows plus the live query and selection as the lone visible index.
     pub fn snapshot(&self) -> SwitcherSnapshot {
         let query = self.live_query();
-        let command_mode = is_command_query(&query);
         let visible = self.filter(&query);
-        let mut rows: Vec<SwitcherRow> = Vec::new();
-        let mut selection = 0;
-        if command_mode {
-            for i in filter_commands(&self.commands, &query) {
-                let (name, title) = &self.commands[i];
-                rows.push(SwitcherRow::Command { name: name.clone(), title: title.clone() });
-            }
-        } else {
-            selection = visible.iter().position(|i| *i == self.selection).unwrap_or(0);
-            for i in &visible {
-                rows.push(SwitcherRow::View(self.rows[*i].clone()));
-            }
-        }
-        SwitcherSnapshot {
-            rows,
-            selection,
-            query,
-            shown: self.shown,
-            command_mode,
-            status: None,
-        }
+        let selection = visible.iter().position(|i| *i == self.selection).unwrap_or(0);
+        let rows = visible.iter().map(|i| SwitcherRow::View(self.rows[*i].clone())).collect();
+        SwitcherSnapshot { rows, selection, query, shown: self.shown }
     }
 
     /// Dispatch one frontend event through the panel's own methods (the same
@@ -1032,636 +716,13 @@ impl ViewSwitcherPanel {
                     self.selection = i;
                 }
             }
-            SwitcherEvent::Status(_) => {}
         }
     }
 }
-
-impl PaletteModel {
-    /// Everything the palette draws: the command rows plus the query, the
-    /// selection and the status row.
-    pub fn snapshot(&self) -> SwitcherSnapshot {
-        SwitcherSnapshot {
-            rows: self
-                .rows()
-                .into_iter()
-                .map(|r| match r {
-                    PaletteRow::Command(name, title) => SwitcherRow::Command { name, title },
-                })
-                .collect(),
-            selection: self.selection,
-            query: self.query.clone(),
-            shown: self.shown,
-            command_mode: is_command_query(&self.query),
-            status: (!self.status.is_empty()).then(|| self.status.clone()),
-        }
-    }
-
-    /// Dispatch one frontend event through the palette's own methods (the same
-    /// ones the AppKit half calls today). Accepts are read back through
-    /// [`Self::accept`].
-    pub fn handle(&mut self, ev: SwitcherEvent) {
-        match ev {
-            SwitcherEvent::Query(q) => self.set_query(&q),
-            SwitcherEvent::Move(d) => self.move_cursor(d),
-            SwitcherEvent::Click { row } => {
-                if row < self.rows().len() {
-                    self.selection = row;
-                }
-            }
-            SwitcherEvent::Enter => {
-                if self.accept().is_some() {
-                    self.shown = false;
-                }
-            }
-            SwitcherEvent::Escape => {
-                if self.query.trim().is_empty() {
-                    self.shown = false;
-                } else {
-                    self.set_query("");
-                    self.selection = 0;
-                }
-            }
-            SwitcherEvent::Status(st) => self.status = st,
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-mod macos {
-    use super::*;
-    use objc2::rc::Retained;
-    use objc2::runtime::{AnyObject, NSObject};
-    use objc2::{
-        define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly,
-    };
-    use objc2_app_kit::{
-        NSTextField, NSTextFieldDelegate, NSControlTextEditingDelegate,
-    };
-    use objc2_foundation::{
-        NSNotification, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
-    };
-    use std::cell::RefCell;
-
-    use crate::ui::view_base::as_any;
-
-    // -- the `show` command palette panel -----------------------------------
-
-    /// Floor for the fitted width (the filter field needs some room to type).
-    pub const PALETTE_MIN_WIDTH: f64 = 220.0;
-    /// Ceiling for the fitted width.
-    pub const PALETTE_MAX_WIDTH: f64 = 560.0;
-
-    /// The palette is only as wide as its widest row (unfiltered, so it does not
-    /// jitter while typing) plus the row's own padding.
-    pub fn palette_width(model: &PaletteModel) -> f64 {
-        use crate::ui::style::{self, Weight};
-        let cmd_font = style::system_font(13.0, Weight::Semibold);
-        let mut widest: f64 = 0.0;
-        for (_, label) in &model.commands {
-            // 8 outer + 14 inset + label + 38 shortcut hint + 14 inset + 8 outer.
-            widest = widest.max(style::text_size(label, &cmd_font).0.ceil() + 8.0 + 14.0 + 38.0 + 14.0 + 8.0);
-        }
-        widest.clamp(PALETTE_MIN_WIDTH, PALETTE_MAX_WIDTH)
-    }
-
-    /// The palette's own row cap (the shared `MAX_ROWS` is the view
-    /// switcher's).
-    pub const PALETTE_MAX_ROWS: usize = 20;
-
-
-    pub struct PaletteHandlerIvars {
-        pub model: RefCell<PaletteModel>,
-        pub rows_view: Retained<crate::ui::list_panel::ListRows>,
-        pub search: Retained<NSTextField>,
-        pub panel: Retained<crate::ui::popup::PopupPanel>,
-        pub on_action: RefCell<Option<Box<dyn FnMut(PaletteAction)>>>,
-        pub on_close: RefCell<Option<Box<dyn FnMut()>>>,
-    }
-
-    define_class!(
-        #[unsafe(super(NSObject))]
-        #[thread_kind = MainThreadOnly]
-        #[name = "WSPaletteHandler"]
-        #[ivars = PaletteHandlerIvars]
-        pub struct PaletteHandler;
-
-        impl PaletteHandler {
-            #[unsafe(method(pick:))]
-            fn pick(&self, sender: Option<&AnyObject>) {
-                let tag: objc2_foundation::NSInteger = sender
-                    .map(|s| unsafe { msg_send![as_any(s), tag] })
-                    .unwrap_or(-1);
-                if tag < 0 {
-                    return;
-                }
-                let action = {
-                    let mut model = self.ivars().model.borrow_mut();
-                    model.selection = tag as usize;
-                    model.accept()
-                };
-                if let Some(action) = action {
-                    self.ivars().panel.orderOut(None);
-                    if let Some(cb) = self.ivars().on_action.borrow_mut().as_mut() {
-                        cb(action);
-                    }
-                }
-            }
-
-            #[unsafe(method(controlTextDidChange:))]
-            fn control_text_did_change(&self, _obj: &NSNotification) {
-                let query = self.ivars().search.stringValue().to_string();
-                self.ivars().model.borrow_mut().set_query(&query);
-                self.rebuild();
-            }
-
-            #[unsafe(method(cancelOperation:))]
-            fn cancel(&self, _sender: Option<&AnyObject>) {
-                self.ivars().panel.orderOut(None);
-                if let Some(cb) = self.ivars().on_close.borrow_mut().as_mut() {
-                    cb();
-                }
-            }
-        }
-
-        unsafe impl NSObjectProtocol for PaletteHandler {}
-        unsafe impl NSControlTextEditingDelegate for PaletteHandler {}
-        unsafe impl NSTextFieldDelegate for PaletteHandler {}
-    );
-
-    impl PaletteHandler {
-        pub fn new(
-            mtm: MainThreadMarker,
-            model: PaletteModel,
-            rows_view: Retained<crate::ui::list_panel::ListRows>,
-            search: Retained<NSTextField>,
-            panel: Retained<crate::ui::popup::PopupPanel>,
-            on_action: Option<Box<dyn FnMut(PaletteAction)>>,
-            on_close: Option<Box<dyn FnMut()>>,
-        ) -> Retained<Self> {
-            let this = Self::alloc(mtm).set_ivars(PaletteHandlerIvars {
-                model: RefCell::new(model),
-                rows_view,
-                search,
-                panel,
-                on_action: RefCell::new(on_action),
-                on_close: RefCell::new(on_close),
-            });
-            unsafe { msg_send![super(this), init] }
-        }
-
-        pub fn query(&self) -> String {
-            self.ivars().search.stringValue().to_string()
-        }
-
-        pub fn model(&self) -> std::cell::Ref<'_, PaletteModel> {
-            self.ivars().model.borrow()
-        }
-
-        pub fn model_mut(&self) -> std::cell::RefMut<'_, PaletteModel> {
-            self.ivars().model.borrow_mut()
-        }
-
-        /// Push the model's rows / selection into the drawn list and size the
-        /// panel to them (top edge kept).
-        pub fn rebuild(&self) {
-            let (n, sel, empty_query) = {
-                let model = self.ivars().model.borrow();
-                (model.rows().len(), model.selection, model.query.trim().is_empty())
-            };
-            // Show one disabled "No results" row when a live filter matches nothing.
-            let (draw_n, draw_sel) = if n == 0 && !empty_query {
-                (1, usize::MAX)
-            } else {
-                (n, sel)
-            };
-            self.ivars().rows_view.set_count(draw_n, draw_sel);
-            let h = crate::ui::list_panel::panel_height(draw_n, ROW_HEIGHT, PALETTE_MAX_ROWS);
-            let w = palette_width(&self.ivars().model.borrow());
-            let panel = &self.ivars().panel;
-            let f = panel.frame();
-            let top = f.origin.y + f.size.height;
-            panel.setFrame_display(
-                NSRect::new(NSPoint::new(f.origin.x, top - h), NSSize::new(w, h)),
-                true,
-            );
-        }
-
-        /// A click: select the row, then accept.
-        pub fn click(&self, row: usize) {
-            let action = {
-                let mut m = self.ivars().model.borrow_mut();
-                m.selection = row;
-                m.accept()
-            };
-            if let Some(action) = action {
-                // The callback first: it hands focus back to the user's app
-                // while the palette is still up (ordering out first left us
-                // active with no window, and macOS raised the shared window).
-                if let Some(cb) = self.ivars().on_action.borrow_mut().as_mut() {
-                    cb(action);
-                }
-                self.ivars().panel.orderOut(None);
-            }
-        }
-
-        /// One row, full width: the command's label + Cmd+1..9 hint on the right
-        /// (or a disabled "No results" row when a query matches nothing).
-        pub fn draw_row(&self, rect: crate::ui::chrome::Rect, i: usize, selected: bool, hover: bool) {
-            use crate::ui::chrome::Rect;
-            use crate::ui::style::{self, Weight};
-            let c = crate::ui::theme::PopupThemeDefaults::colors();
-            let model = self.ivars().model.borrow();
-            let rows = model.rows();
-            let cell = Rect::new(8.0, rect.mid_y() - 13.0, rect.width - 16.0, 26.0);
-            if rows.is_empty() {
-                if i == 0 {
-                    let f = style::system_font(12.5, Weight::Regular);
-                    style::draw_text_left(
-                        "No results",
-                        Rect::new(cell.x + 14.0, cell.y, cell.width - 28.0, cell.height),
-                        &f,
-                        c.dim.with_alpha(0.75),
-                    );
-                }
-                return;
-            }
-            let Some(r) = rows.get(i) else { return };
-            style::row_pill(cell, 6.0, selected, selected, hover, &c, style::RowAccent::Rounded(5.0));
-            match r {
-                PaletteRow::Command(_, label) => {
-                    let hint_w = if i < 9 { 34.0 } else { 0.0 };
-                    let f = style::system_font(13.0, if selected { Weight::Semibold } else { Weight::Regular });
-                    style::draw_text_left(
-                        label,
-                        Rect::new(cell.x + 14.0, cell.y, (cell.width - 26.0 - hint_w).max(0.0), cell.height),
-                        &f,
-                        if selected { c.text } else { c.text.with_alpha(0.88) },
-                    );
-                    if i < 9 {
-                        let hint = format!("{}", i + 1);
-                        let hf = style::mono_font(11.0, Weight::Regular);
-                        let (tw, _) = style::text_size(&hint, &hf);
-                        let hx = cell.max_x() - 12.0 - tw.ceil();
-                        style::draw_text_left(
-                            &hint,
-                            Rect::new(hx, cell.y, tw.ceil() + 2.0, cell.height),
-                            &hf,
-                            if selected { c.dim } else { c.dim.with_alpha(0.65) },
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    thread_local! {
-        static APP_ICONS: RefCell<std::collections::HashMap<String, Retained<objc2_app_kit::NSImage>>>
-            = RefCell::new(std::collections::HashMap::new());
-    }
-
-    /// The app's Dock icon by display name (cached); a generic glyph when the
-    /// bundle cannot be found.
-    fn app_icon_for_name(name: &str) -> Retained<objc2_app_kit::NSImage> {
-        if let Some(img) = APP_ICONS.with(|c| c.borrow().get(name).cloned()) {
-            return img;
-        }
-        // Our own app: draw the shipped icon, not whatever stale `bansho.app`
-        // copy (old sink icon) LaunchServices resolves the name to.
-        let lower = name.to_lowercase();
-        if matches!(lower.as_str(), "bansho" | "bansho" | "bansho") {
-            let assets = crate::app::paths::Paths::from_env().asset_dir().to_string();
-            if let Some(img) = crate::ui::style::image_file(&format!("{assets}/app_icon.png")) {
-                APP_ICONS.with(|c| c.borrow_mut().insert(name.to_string(), img.clone()));
-                return img;
-            }
-        }
-        let ws = objc2_app_kit::NSWorkspace::sharedWorkspace();
-        #[allow(deprecated)]
-        let mut path = ws.fullPathForApplication(&NSString::from_str(name)).map(|p| p.to_string());
-        if path.is_none() {
-            path = ["/Applications", "/System/Applications", "/Applications/Utilities"]
-                .iter()
-                .map(|d| format!("{d}/{name}.app"))
-                .find(|p| std::path::Path::new(p).exists());
-        }
-        let img = match path {
-            Some(p) => ws.iconForFile(&NSString::from_str(&p)),
-            None => crate::ui::style::glyph_icon("app.dashed", "?", crate::ui::theme::PopupColors::default().dim, 32.0),
-        };
-        APP_ICONS.with(|c| c.borrow_mut().insert(name.to_string(), img.clone()));
-        img
-    }
-
-    thread_local! {
-        static LIVE_PALETTES: RefCell<Vec<Retained<PaletteHandler>>>
-            = const { RefCell::new(Vec::new()) };
-    }
-
-    pub fn retain_palette_handler(h: &Retained<PaletteHandler>) {
-        LIVE_PALETTES.with(|v| v.borrow_mut().push(h.clone()));
-    }
-
-    /// The `show` command palette's floating panel (a `PaletteModel` renderer).
-    pub struct PalettePanel {
-        pub model: PaletteModel,
-        pub shown: bool,
-        pub on_action: Option<Box<dyn FnMut(PaletteAction)>>,
-        pub on_close: Option<Box<dyn FnMut()>>,
-        pub window: Option<Retained<crate::ui::popup::PopupPanel>>,
-        pub handler: Option<Retained<PaletteHandler>>,
-    }
-
-    impl std::fmt::Debug for PalettePanel {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.debug_struct("PalettePanel")
-                .field("shown", &self.shown)
-                .field("query", &self.model.query)
-                .field("selection", &self.model.selection)
-                .finish()
-        }
-    }
-
-    impl Default for PalettePanel {
-        fn default() -> Self {
-            PalettePanel {
-                model: PaletteModel::default(),
-                shown: false,
-                on_action: None,
-                on_close: None,
-                window: None,
-                handler: None,
-            }
-        }
-    }
-
-    impl PalettePanel {
-        pub fn new() -> Self {
-            Self::default()
-        }
-
-        pub fn set_rows(&mut self, commands: Vec<(String, String)>) {
-            self.model = PaletteModel::new(commands);
-            if let Some(h) = &self.handler {
-                // A fresh model means a fresh query — empty the field too, or
-                // the stale text from the last open lingers over the
-                // unfiltered rows until the next keystroke (the view switcher
-                // clears on every show; parity). `present` hands the model to
-                // the drawn list and sizes the panel once.
-                h.ivars().search.setStringValue(&NSString::from_str(""));
-            }
-        }
-
-        pub fn set_callbacks(
-            &mut self,
-            on_action: Box<dyn FnMut(PaletteAction)>,
-            on_close: Box<dyn FnMut()>,
-        ) {
-            let mut action: Option<Box<dyn FnMut(PaletteAction)>> = Some(on_action);
-            let mut close: Option<Box<dyn FnMut()>> = Some(on_close);
-            if let Some(h) = &self.handler {
-                *h.ivars().on_action.borrow_mut() = action.take();
-                *h.ivars().on_close.borrow_mut() = close.take();
-            }
-            if let Some(a) = action {
-                self.on_action = Some(a);
-            }
-            if let Some(c) = close {
-                self.on_close = Some(c);
-            }
-        }
-
-        /// Route one key through the model; returns the accept action when
-        /// Return fires (the host executes it).
-        pub fn key(
-            &mut self,
-            code: u16,
-            ctrl: bool,
-            shift: bool,
-            cmd: bool,
-            opt: bool,
-        ) -> Option<PaletteAction> {
-            let q = self.live_query();
-            // The drawn list reads the handler's model (typing and clicks
-            // update that one), so keys must drive it, not the stale copy.
-            if let Some(h) = &self.handler {
-                let action = {
-                    let mut m = h.model_mut();
-                    m.set_query(&q);
-                    m.key(code, ctrl, shift, cmd, opt)
-                };
-                h.rebuild();
-                return action;
-            }
-            self.model.set_query(&q);
-            self.model.key(code, ctrl, shift, cmd, opt)
-        }
-
-        pub fn live_query(&self) -> String {
-            self.handler.as_ref().map(|h| h.query()).unwrap_or_else(|| self.model.query.clone())
-        }
-
-        /// `SwitcherController.handleEscape`'s first branch: clear the query
-        /// and stay up (the field is emptied and the rows reset).
-        pub fn clear_query(&mut self) {
-            if let Some(h) = &self.handler {
-                h.ivars()
-                    .search
-                    .setStringValue(&NSString::from_str(""));
-                let mut model = h.model_mut();
-                model.set_query("");
-                model.selection = 0;
-                drop(model);
-                h.rebuild();
-            }
-            self.model.set_query("");
-            self.model.selection = 0;
-        }
-
-        pub fn hide_panel(&mut self) {
-            self.shown = false;
-            if let Some(w) = &self.window {
-                // A click-pick runs `orderOut` inside the click's mouse-down;
-                // the window server kept drawing the panel (AppKit already
-                // said `isVisible == false`, so a second `orderOut` is a
-                // no-op) — under the tool it opened, back when that closed.
-                // Make it invisible and click-through as well.
-                w.setAlphaValue(0.0);
-                w.setIgnoresMouseEvents(true);
-                w.orderOut(None);
-            }
-        }
-
-        pub fn is_visible(&self) -> bool {
-            self.window.as_ref().map(|w| w.isVisible()).unwrap_or(self.shown)
-        }
-
-        /// The live palette for a socket `state`: shown / key, the typed query
-        /// and the selected row's id (a command id or a workspace id).
-        pub fn live_state(&self) -> Value {
-            let mut v = json!({ "shown": self.is_visible(), "key": self.has_key() });
-            if let Some(h) = &self.handler {
-                v["query"] = json!(h.query());
-                if let Ok(m) = h.ivars().model.try_borrow() {
-                    let rows = m.rows();
-                    v["selection"] = json!(m.selection);
-                    v["rows"] = json!(rows.len());
-                    v["selected"] = json!(rows.get(m.selection).map(|r| match r {
-                        PaletteRow::Command(id, _) => id.clone(),
-                    }));
-                }
-            }
-            v
-        }
-
-        /// Whether the palette window currently has the keyboard.
-        pub fn has_key(&self) -> bool {
-            self.window.as_ref().map(|w| w.isKeyWindow()).unwrap_or(self.shown)
-        }
-
-        /// Build the panel without showing it (launch prewarm).
-        pub fn prewarm(&mut self, mtm: MainThreadMarker) {
-            if self.window.is_none() {
-                self.build_macos(mtm);
-            }
-        }
-
-        /// Build (once) and present over the host frame.
-        pub fn present(&mut self, mtm: MainThreadMarker, host: Option<SwitchFrame>) {
-            if self.window.is_none() {
-                self.build_macos(mtm);
-            }
-            if let Some(h) = &self.handler {
-                // Rows only: the frame is set once below (a `rebuild` here
-                // resized + force-redrew the still-hidden panel).
-                *h.model_mut() = self.model.clone();
-                h.ivars().rows_view.set_count(self.model.rows().len(), self.model.selection);
-            }
-            if let Some(panel) = &self.window {
-                let count = self.model.rows().len();
-                let (w, h) = (palette_width(&self.model), crate::ui::list_panel::panel_height(count, ROW_HEIGHT, PALETTE_MAX_ROWS));
-                panel.setContentSize(NSSize::new(w, h));
-                if let Some(host) = host {
-                    let (x, y) = panel_origin(host, (w, h));
-                    panel.setFrameOrigin(NSPoint::new(x, y));
-                }
-                panel.setAlphaValue(1.0);
-                panel.setIgnoresMouseEvents(false);
-                panel.makeKeyAndOrderFront(None);
-                if let Some(handler) = &self.handler {
-                    let responder: &objc2_app_kit::NSResponder = &handler.ivars().search;
-                    panel.makeFirstResponder(Some(responder));
-                }
-            }
-            self.shown = true;
-        }
-
-        fn build_macos(&mut self, mtm: MainThreadMarker) {
-            use crate::ui::list_panel::ListPanel;
-            use crate::ui::popup::PopupConfig;
-
-            let colors = crate::ui::theme::PopupThemeDefaults::colors();
-            let pw = palette_width(&self.model);
-            let list = ListPanel::new(mtm, colors, pw, ROW_HEIGHT, "");
-            let h = list.height(self.model.rows().len(), PALETTE_MAX_ROWS);
-            let config = PopupConfig {
-                name: "palette".to_string(),
-                frame: crate::ui::popup::CardFrame { x: 0.0, y: 0.0, width: pw, height: h },
-                tool_panel: true,
-                floating: true,
-                ..PopupConfig::default()
-            };
-            let panel = crate::ui::popup::PopupPanel::create(mtm, &config);
-            panel.setOpaque(false);
-            panel.setBackgroundColor(Some(&objc2_app_kit::NSColor::clearColor()));
-            panel.setHasShadow(true);
-            panel.setContentView(Some(&list.root));
-
-            let handler = PaletteHandler::new(
-                mtm,
-                self.model.clone(),
-                list.rows.clone(),
-                list.search.clone(),
-                panel.clone(),
-                self.on_action.take(),
-                self.on_close.take(),
-            );
-            retain_palette_handler(&handler);
-            let weak = objc2::rc::Weak::from_retained(&handler);
-            list.set_drawer(Box::new(move |r, i, sel, hover| {
-                if let Some(h) = weak.load() {
-                    h.draw_row(r, i, sel, hover);
-                }
-            }));
-            let weak = objc2::rc::Weak::from_retained(&handler);
-            list.set_on_click(Box::new(move |row, _x, _double| {
-                if let Some(h) = weak.load() {
-                    h.click(row);
-                }
-            }));
-            let (w1, w2) = (objc2::rc::Weak::from_retained(&handler), objc2::rc::Weak::from_retained(&handler));
-            list.set_on_field(
-                Box::new(move |q: String| {
-                    if let Some(h) = w1.load() {
-                        h.ivars().model.borrow_mut().set_query(&q);
-                        h.rebuild();
-                    }
-                }),
-                Box::new(move |cmd| {
-                    // Arrows / Return / Esc come through the host's key
-                    // monitor first; this covers a click-focused field.
-                    let Some(h) = w2.load() else { return false };
-                    if cmd == "cancelOperation:" {
-                        // Callback (focus hand-back) before ordering out.
-                        if let Some(cb) = h.ivars().on_close.borrow_mut().as_mut() {
-                            cb();
-                        }
-                        h.ivars().panel.orderOut(None);
-                        return true;
-                    }
-                    false
-                }),
-            );
-            handler.rebuild();
-
-            self.window = Some(panel);
-            self.handler = Some(handler);
-            PALETTE_LISTS.with(|l| l.borrow_mut().push(list));
-        }
-    }
-
-    thread_local! {
-        /// The palettes' list pieces (the field delegate lives on them).
-        static PALETTE_LISTS: RefCell<Vec<crate::ui::list_panel::ListPanel>> = const { RefCell::new(Vec::new()) };
-    }
-}
-
-#[cfg(target_os = "macos")]
-pub use macos::PalettePanel;
 
 #[cfg(test)]
 mod tests {
 
-    #[test]
-    fn palette_key_grammar() {
-        use super::{palette_key as k, PaletteKey as P};
-        // (code, ctrl, shift, cmd, opt, query_empty)
-        assert_eq!(k(53, false, false, false, false, true), P::Close);
-        assert_eq!(k(53, false, false, false, false, false), P::ClearQuery);
-        assert_eq!(k(36, false, false, false, false, false), P::Accept); // Return
-        assert_eq!(k(76, false, false, false, false, false), P::Accept); // Enter
-        assert_eq!(k(18, false, false, true, false, false), P::Accept); // Cmd+1
-        assert_eq!(k(18, false, false, false, false, false), P::Ignore); // plain 1 types
-        assert_eq!(k(18, false, true, true, false, false), P::Ignore); // Cmd+Shift+1
-        assert_eq!(k(125, false, false, false, false, false), P::Navigate); // Down
-        assert_eq!(k(126, false, false, true, false, false), P::Navigate); // Cmd+Up
-        assert_eq!(k(48, false, true, false, false, false), P::Navigate); // Shift+Tab
-        assert_eq!(k(45, true, false, false, false, false), P::Navigate); // Ctrl+N
-        assert_eq!(k(45, false, false, false, false, false), P::Ignore); // plain n types
-        assert_eq!(k(35, false, false, false, false, false), P::Ignore); // plain p types
-        assert_eq!(k(123, false, false, false, false, true), P::Navigate); // Left, empty
-        assert_eq!(k(124, false, false, false, false, false), P::Ignore); // Right moves the caret
-    }
     use super::*;
 
     fn views() -> Vec<SwitchView> {
@@ -1768,70 +829,6 @@ mod tests {
     }
 
     #[test]
-    fn command_mode_detects_slash_prefix() {
-        assert!(is_command_query("/"));
-        assert!(is_command_query("/notes"));
-        assert!(is_command_query("  /notes"), "leading whitespace ignored");
-        assert!(!is_command_query(""));
-        assert!(!is_command_query("notes"));
-        assert!(!is_command_query("a/b"), "slash must lead");
-
-        let mut p = ViewSwitcherPanel::new();
-        p.show(&views(), None, None);
-        assert!(!p.command_mode(), "empty query is view mode");
-        p.current_query = "/ji".into();
-        assert!(p.command_mode());
-        p.current_query = "files".into();
-        assert!(!p.command_mode());
-        // Return in `/` mode never picks a view ("/" matched Files' "~/src").
-        p.current_query = "/".into();
-        assert_eq!(p.accept(), None);
-    }
-
-    fn commands() -> Vec<(String, String)> {
-        vec![
-            ("notes".to_string(), "Open Notes".to_string()),
-            ("files".to_string(), "File Browser".to_string()),
-            ("jira".to_string(), "Jira Board".to_string()),
-            ("window".to_string(), "Bansho".to_string()),
-        ]
-    }
-
-    #[test]
-    fn command_filter_ranks_title_and_name() {
-        let cmds = commands();
-        assert_eq!(filter_commands(&cmds, "/"), vec![0, 1, 2, 3], "empty lists all");
-        assert_eq!(filter_commands(&cmds, "/ "), vec![0, 1, 2, 3]);
-        assert_eq!(filter_commands(&cmds, "/jira"), vec![2]);
-        assert_eq!(filter_commands(&cmds, "/open"), vec![0], "title match");
-        assert_eq!(filter_commands(&cmds, "/file"), vec![1]);
-        assert!(filter_commands(&cmds, "/zzz").is_empty());
-        // Leading whitespace before the slash is tolerated.
-        assert_eq!(filter_commands(&cmds, "  /jira"), vec![2]);
-    }
-
-    #[test]
-    fn command_rows_replace_view_rows_in_test_state() {
-        let mut p = ViewSwitcherPanel::new();
-        p.show(&views(), Some(60), None);
-        p.set_commands(commands());
-        // View mode still reports view summaries.
-        assert_eq!(
-            p.display_rows(),
-            vec!["Files|~/src", "Notes|todo.md", "Jira|PROJ"]
-        );
-        // `/` mode reports the command titles.
-        p.current_query = "/ji".into();
-        assert!(p.command_mode());
-        assert_eq!(p.display_rows(), vec!["Jira Board"]);
-        p.current_query = "/".into();
-        assert_eq!(
-            p.display_rows(),
-            vec!["Open Notes", "File Browser", "Jira Board", "Bansho"]
-        );
-    }
-
-    #[test]
     fn show_hide_visibility_and_test_state_shape() {
         let mut p = ViewSwitcherPanel::new();
         p.show(&views(), Some(60), None);
@@ -1868,97 +865,12 @@ mod tests {
         assert_eq!(state["rows"], json!(["Jira|PROJ"]));
     }
 
-    // -- the command palette model ------------------------------------------
-
-    fn palette() -> PaletteModel {
-        PaletteModel::new(vec![
-            ("notes".to_string(), "Notes".to_string()),
-            ("jira".to_string(), "Jira Board".to_string()),
-            ("paths".to_string(), "Find Recent Files".to_string()),
-            ("prettyprint".to_string(), "Pretty Print".to_string()),
-        ])
-    }
-
-    fn ids(p: &PaletteModel) -> Vec<String> {
-        p.rows()
-            .into_iter()
-            .map(|r| match r {
-                PaletteRow::Command(n, _) => n,
-            })
-            .collect()
-    }
-
-    fn cmd(id: &str) -> Option<PaletteAction> {
-        Some(PaletteAction::Command(id.into()))
-    }
-
-    #[test]
-    fn palette_lists_the_commands_in_order() {
-        assert_eq!(ids(&palette()), vec!["notes", "jira", "paths", "prettyprint"]);
-    }
-
-    #[test]
-    fn palette_query_filters_and_a_leading_slash_is_ignored() {
-        let mut p = palette();
-        p.set_query("recent");
-        assert_eq!(ids(&p), vec!["paths"]);
-        assert_eq!(p.accept(), cmd("paths"), "a lone hit is selected");
-        p.set_query("/ji");
-        assert_eq!(ids(&p), vec!["jira"]);
-    }
-
-    #[test]
-    fn palette_query_change_resets_selection() {
-        let mut p = palette();
-        p.selection = 3;
-        p.set_query("no");
-        assert_eq!(p.selection, 0);
-    }
-
-    #[test]
-    fn palette_cursor_wraps() {
-        let mut p = palette();
-        p.move_cursor(2);
-        assert_eq!(p.accept(), cmd("paths"));
-        p.move_cursor(2);
-        assert_eq!(p.selection, 0, "wraps");
-        p.move_cursor(-1);
-        assert_eq!(p.accept(), cmd("prettyprint"), "backwards wraps");
-    }
-
-    #[test]
-    fn palette_keys_move_and_accept() {
-        let mut p = palette();
-        assert_eq!(p.key(125, false, false, false, false), None); // down
-        assert_eq!(p.selection, 1);
-        assert_eq!(p.key(45, true, false, false, false), None); // ctrl+n
-        assert_eq!(p.selection, 2);
-        p.key(48, false, true, false, false); // shift+tab moves up
-        assert_eq!(p.selection, 1);
-        p.key(48, false, false, false, false); // tab moves down
-        assert_eq!(p.key(36, false, false, false, false), cmd("paths"));
-    }
-
-    #[test]
-    fn palette_cmd_digits_run_the_nth_row_and_cmd_arrows_jump() {
-        let mut p = palette();
-        assert_eq!(p.key(19, false, false, true, false), cmd("jira"), "Cmd+2");
-        assert_eq!(p.key(20, false, false, true, false), cmd("paths"), "Cmd+3");
-        assert_eq!(p.key(25, false, false, true, false), None, "Cmd+9 past the end does nothing");
-        p.key(125, false, false, true, false);
-        assert_eq!(p.selection, 3, "Cmd+Down = last");
-        p.key(126, false, false, true, false);
-        assert_eq!(p.selection, 0, "Cmd+Up = first");
-    }
-
-    // -- the switcher / palette snapshot contract ---------------------------
-
     #[test]
     fn switcher_snapshot_and_events() {
         let mut p = ViewSwitcherPanel::new();
         p.show(&views(), Some(60), None);
         let before = p.snapshot();
-        assert!(before.shown && !before.command_mode && before.rows.len() == 3);
+        assert!(before.shown && before.rows.len() == 3);
 
         p.handle(SwitcherEvent::Move(1));
         let moved = p.snapshot();
@@ -1971,43 +883,7 @@ mod tests {
         p.handle(SwitcherEvent::Query("jira".into()));
         assert_eq!(p.snapshot().rows.len(), 1, "typing filters");
 
-        p.set_commands(commands());
-        p.handle(SwitcherEvent::Query("/ji".into()));
-        assert_eq!(
-            p.snapshot().rows,
-            vec![SwitcherRow::Command { name: "jira".into(), title: "Jira Board".into() }],
-            "`/` mode draws command rows"
-        );
-
         p.handle(SwitcherEvent::Escape);
         assert!(!p.snapshot().shown);
-    }
-
-    #[test]
-    fn palette_snapshot_and_events() {
-        let mut p = palette();
-        let before = p.snapshot();
-        assert_eq!(before.rows.len(), 4);
-        assert!(before.status.is_none());
-
-        p.handle(SwitcherEvent::Move(1));
-        assert_eq!(p.snapshot().selection, 1, "Move changes the cursor");
-
-        p.handle(SwitcherEvent::Status(SwitcherStatus { cpu: Some(12), ..Default::default() }));
-        assert_eq!(p.snapshot().status.and_then(|s| s.cpu), Some(12));
-
-        assert_eq!(
-            p.snapshot().rows[0],
-            SwitcherRow::Command { name: "notes".into(), title: "Notes".into() }
-        );
-
-        p.handle(SwitcherEvent::Query("/ji".into()));
-        assert!(p.snapshot().command_mode);
-
-        p.shown = true;
-        p.handle(SwitcherEvent::Escape);
-        assert_eq!(p.snapshot().query, "", "a live query clears first");
-        p.handle(SwitcherEvent::Escape);
-        assert!(!p.snapshot().shown, "Esc closes an empty-query palette");
     }
 }

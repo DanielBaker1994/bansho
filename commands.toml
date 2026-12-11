@@ -27,9 +27,6 @@ files-icon = ""
 notes-socket = "ws-notes.sock"
 switcher-name = "bansho"
 
-palette-first = "paths, filefast, text-table, prettyprint"
-# The Hyper+S palette: these commands, in this order. Empty = every in-palette command.
-palette = "paths, screenshot-recents, filefast, text-table, prettyprint, find-window"
 switcher-width = 760
 # The shared window (Files / Jira / Confluence / AI). It opens at this share of
 # the screen's visible area; set shared-width / shared-height (points) for a
@@ -139,7 +136,6 @@ history = 30
 # Every Hyper+X capture is kept here (Recents); pinned as "Screenshots" in Files.
 history-dir = "~/Library/Caches/bansho/screenshots"
 enabled = true
-in-palette = false
 label = "Screenshot"
 type = "shell"
 icon = "camera"
@@ -295,7 +291,6 @@ toast = "Screenshot of {pane} copied ({n} lines)"
 [files]
 enabled = true
 aliases = "Finder"
-in-palette = true
 label = "Files"
 type = "files"
 name = "files"
@@ -326,7 +321,6 @@ palette = "36F9F6, 72F1B8, FEDE5D, FE4450, 03EDF9"
 
 [jira]
 enabled = true
-in-palette = true
 label = "Jira"
 type = "list"
 name = "jira"
@@ -388,7 +382,6 @@ table-sort = "project:desc"
 
 [confluence]
 enabled = true
-in-palette = true
 label = "Confluence"
 
 width = 1400
@@ -401,7 +394,6 @@ sidebar-max-width = 480
 
 [ai]
 enabled = true
-in-palette = true
 label = "AI"
 # Polish = dotfiles' mdgen polish -> the herdr agent `email` (watch it: herdr prefix+a -> email);
 # Open in Outlook = mdgen email --open (no AI).
@@ -427,7 +419,6 @@ palette = "9D79D6, 81B29A, DBC074, C94F6D, 63CDCF"
 bansho = "*:app"
 
 [shortcuts]
-"all: Hyper+S" = "palette: Find Recent Files, Create File, Text to Table, Pretty Print, then your workspaces + apps (one list)"
 "all: Hyper+X" = "screenshot (Flameshot-style capture + annotate)"
 "all: Hyper+/" = "ws-settings: every shortcut + setting (search, edit)"
 "all: Cmd+W" = "hide the window"
@@ -463,11 +454,6 @@ bansho = "*:app"
 "all: Cmd+0" = "reset the window to its default size"
 "all: Cmd+F / Cmd+G / Cmd+Shift+G" = "in a text box or text preview (AI, Files preview): find bar, next / previous match"
 "all: Opt+← → / Cmd+← → / Opt+Delete / Ctrl+A E K" = "any text field: the standard Mac editing keys (word, line, delete word, line start / end / kill)"
-"palette: ↑ ↓ / Ctrl+N / Ctrl+P / Tab" = "move through the list"
-"palette: Return" = "run the command / go to the workspace"
-"palette: 1…9" = "run the Nth row directly when the search query is empty (Cmd+1…9 works while typing)"
-"palette: Cmd+↑ / Cmd+↓" = "first / last row"
-"palette: Esc" = "clear the filter, else close (Esc in any tool dismisses straight back to your previous app)"
 "files: ↑ ↓ / Ctrl+N / Ctrl+P" = "move through the list"
 "files: Return / Cmd+O / Cmd+Down" = "open (folders: go in)"
 "files: ← / →" = "parent folder / open"
@@ -593,7 +579,6 @@ syntax-highlight = true
 
 [permissions]
 enabled = true
-in-palette = false
 label = "Permissions"
 type = "output"
 panel = true
@@ -618,7 +603,6 @@ font = "SF Mono"
 
 [jira-config]
 enabled = true
-in-palette = true
 type = "shell"
 label = "Jira Config"
 dashboard-refresh = 5

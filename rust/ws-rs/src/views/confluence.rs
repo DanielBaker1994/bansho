@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::app::registry::{PaletteCommand, RectI, Registry, SlotMember, SlotView};
+use crate::app::registry::{RectI, Registry, SlotMember, SlotView};
 use crate::ui::chrome::Rect;
 use crate::ui::theme::{PopupColors, PopupTone, Rgba};
 

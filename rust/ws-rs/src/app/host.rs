@@ -30,7 +30,7 @@ pub(crate) use ks_core::app::sections::{
     label_of, parse_sections, parse_sections_ordered, section_flag, strip_comment, tri_pure,
     unquote_value, COMMAND_SECTION_SKIPS,
 };
-use crate::app::registry::{PaletteCommand, RectI, Registry, SlotView};
+use crate::app::registry::{RectI, Registry, SlotView};
 use crate::app::socket::{CommandHandler, Reply};
 use crate::panes::pane_geometry::{PaneDir, Rect};
 use crate::panes::pane_nav::{NavPane, PaneNav, ViewId};
@@ -98,9 +98,6 @@ pub enum UiCommand {
     Present(SlotView),
     /// Order the shared host window out.
     Hide,
-    /// Show / hide the view-switcher palette (`show`, Ctrl+B W, `do:switcher`).
-    ShowPalette,
-    HidePalette,
     /// Show / hide the Ctrl+B W view switcher (`do:switcher`).
     ShowSwitcher,
     HideSwitcher,
@@ -232,18 +229,6 @@ pub(crate) fn poll_due(last: f64, now: f64, interval: f64) -> bool {
     now - last >= interval - 0.005
 }
 
-/// The Hyper+S palette's rows: `[app] palette` picks and orders them (an id
-/// with no enabled command is skipped); an empty list keeps every palette
-/// command. The Ctrl+B W `/` commands keep the full list.
-pub fn hyper_palette<'a>(all: Vec<&'a PaletteCommand>, ids: &[String]) -> Vec<&'a PaletteCommand> {
-    if ids.is_empty() {
-        return all;
-    }
-    ids.iter()
-        .filter_map(|id| all.iter().find(|c| c.id.to_lowercase() == *id).copied())
-        .collect()
-}
-
 /// The view the daemon presents when it cold-starts with no launch mode.
 pub const DEFAULT_VIEW: SlotView = SlotView::Files;
 
@@ -264,7 +249,6 @@ struct ControllerInner {
     /// from one that has shown then hidden a view (for `do:show`).
     ever_presented: bool,
     visible: bool,
-    palette_visible: bool,
     members: HashMap<SlotView, MemberState>,
     panes: Vec<PaneSpec>,
     pane_nav: PaneNav,
@@ -585,24 +569,16 @@ impl ControllerInner {
             json!({})
         };
 
-        let palette_commands: Vec<String> =
-            hyper_palette(registry.palette_commands(), &self.settings.palette)
-                .iter()
-                .map(|c| c.title.clone())
-                .collect();
-
         json!({
             "view": self.current.map(|v| v.raw()).unwrap_or(""),
             "visible": self.visible,
             "active": self.active,
             "keyWindow": self.key_window,
             "windows": self.window_count,
-            "palette": self.palette_visible,
             "views": Value::Object(views),
             "hideOnFocusLoss": self.settings.hide_on_focus_loss,
             "escHides": Value::Object(esc_hides),
             "pid": std::process::id(),
-            "paletteCommands": palette_commands,
             "pane": pane,
             "screenshot": self.screenshot,
             "paneShot": self.pane_shot,
@@ -707,7 +683,6 @@ impl SwitcherController {
             history: Vec::new(),
             ever_presented: false,
             visible: false,
-            palette_visible: false,
             members: HashMap::new(),
             panes: Vec::new(),
             pane_nav: PaneNav::new(),
@@ -798,7 +773,7 @@ impl SwitcherController {
             .collect();
         }
 
-        crate::views::jira::register(&mut self.registry, section_flag(&sections, "jira", false));
+        crate::views::jira::register(&mut self.registry);
 
         let shot_cfg = ScreenshotConfig::from_entries(
             &sections.get("screenshot").cloned().unwrap_or_default(),
@@ -810,85 +785,6 @@ impl SwitcherController {
         }
 
         self.registry.set_nav(self.build_nav(&sections));
-        self.registry.set_palette(self.build_palette(text, &sections));
-    }
-
-    /// `SwitcherController.paletteCommands()` — the real palette: commands.toml
-    /// rows (file order, `enabled = "true"` + `in-palette` gated, `jira-config`
-    /// only with jira), the enabled slot commands, and "Bansho"; ordered
-    /// by `[app] palette-first`.
-    fn build_palette(
-        &self,
-        text: &str,
-        sections: &HashMap<String, HashMap<String, String>>,
-    ) -> Vec<PaletteCommand> {
-        const SKIP: [&str; 9] = COMMAND_SECTION_SKIPS;
-        let settings = self.inner.lock().unwrap().settings.clone();
-        let jira = section_flag(sections, "jira", false);
-        let label_of = label_of(sections);
-
-        let mut all: Vec<PaletteCommand> = Vec::new();
-        for (name, vars) in parse_sections_ordered(text) {
-            if SKIP.contains(&name.as_str()) {
-                continue;
-            }
-            if vars.get("enabled").map(String::as_str) != Some("true") {
-                continue;
-            }
-            let spec = config::make_command(&name, &vars);
-            // Parse `in-palette` from the raw text (pure): `make_command`'s
-            // value goes through the python codec, which is unavailable to a
-            // cold daemon.
-            let in_palette = vars
-                .get("in-palette")
-                .map(|v| tri_pure(v).unwrap_or(true))
-                .unwrap_or(true);
-            if !in_palette || (spec.name == "jira-config" && !jira) {
-                continue;
-            }
-            // Pane Shot needs herdr (shared gate with the quick agent).
-            if name == "pane-shot" && !crate::views::screenshot::pane_shot_listed(sections) {
-                continue;
-            }
-            all.push(PaletteCommand::new(
-                spec.name.clone(),
-                spec.label.clone().unwrap_or_else(|| spec.name.clone()),
-                name.clone(),
-            ));
-        }
-
-        let listed = |section: &str| -> bool {
-            sections
-                .get(section)
-                .and_then(|m| m.get("in-palette"))
-                .map(|v| tri_pure(v).unwrap_or(true))
-                .unwrap_or(true)
-        };
-        if section_flag(sections, "confluence", false) && listed("confluence") {
-            let title = label_of("confluence", "Confluence");
-            all.push(PaletteCommand::new("confluence", title, "views"));
-        }
-        if section_flag(sections, "ai", false) && listed("ai") {
-            let title = label_of("ai", "AI");
-            all.push(PaletteCommand::new("ai", title, "views"));
-        }
-        if settings.shared_window {
-            all.push(PaletteCommand::new("window", "Bansho", "views"));
-        }
-
-        let first: Vec<usize> = settings
-            .palette_first
-            .iter()
-            .filter_map(|n| all.iter().position(|c| c.id.to_lowercase() == *n))
-            .collect();
-        let mut ordered: Vec<PaletteCommand> =
-            first.iter().map(|i| all[*i].clone()).collect();
-        for (i, c) in all.into_iter().enumerate() {
-            if !first.contains(&i) {
-                ordered.push(c);
-            }
-        }
-        ordered
     }
 
     /// The header switcher, mirroring `SharedWindow.navIcons`: files and
@@ -1052,11 +948,6 @@ impl SwitcherController {
         self.inner.lock().unwrap().window_count = n;
     }
 
-    /// `state.palette` — the view-switcher palette's shown flag.
-    pub fn set_palette_visible(&self, on: bool) {
-        self.inner.lock().unwrap().palette_visible = on;
-    }
-
     /// `state.viewSwitcher.rows` — `["Name|location"]`, pushed on palette build.
     pub fn set_switcher_rows(&self, rows: Vec<String>) {
         self.inner.lock().unwrap().switcher_rows = rows;
@@ -1146,58 +1037,6 @@ impl SwitcherController {
             .get(&v)
             .cloned()
             .unwrap_or_else(|| v.raw().to_string())
-    }
-
-    /// `showCommand(_:)`'s shared-window subset: run a palette command row.
-    pub fn run_palette_command(&self, name: &str) {
-        match name {
-            "paths" => {
-                let _ = self.do_host_action("paths:show");
-            }
-            "screenshot" => {
-                let _ = self.do_host_action("screenshot:show");
-            }
-            // The overlay on its Recent stop (the quick agent runs the same code).
-            "screenshot-recents" => {
-                let _ = self.do_host_action("screenshot:show-recents");
-            }
-            "jira-config" => {
-                self.show_jira_tab(crate::views::jira_view::JiraSurface::Config)
-            }
-            "find-window" => self.find_window(),
-"window" | "show" | "files" | "jira" | "confluence" | "ai"
-            | "prettyprint" | "filefast" | "health" | "health-checks"
-            | "text-table" | "permissions" => {
-                self.toggle_command(name)
-            }
-            _ => {
-                self.inner
-                    .lock()
-                    .unwrap()
-                    .logs
-                    .push(format!("palette: '{name}' has no Rust handler yet"));
-            }
-        }
-    }
-
-    /// `[find-window]` palette command (see [`run_find_window`]).
-    fn find_window(&self) {
-        let path = self.inner.lock().unwrap().settings.commands_conf_path();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let Some(queue) = self.inner.lock().unwrap().ui_queue.clone() else { return };
-        run_find_window(
-            &text,
-            Arc::new(move |t, sym| queue.lock().unwrap().push(UiCommand::Toast(t, sym))),
-        );
-    }
-
-    /// The Hyper+S palette's `(id, title)` rows (`[app] palette`).
-    pub fn hyper_palette_commands(&self) -> Vec<(String, String)> {
-        let ids = self.inner.lock().unwrap().settings.palette.clone();
-        hyper_palette(self.registry.palette_commands(), &ids)
-            .iter()
-            .map(|c| (c.id.clone(), c.title.clone()))
-            .collect()
     }
 
     /// `controller.escHideCount(v)` — the per-view Esc-close count.
@@ -1562,18 +1401,6 @@ impl SwitcherController {
         self.inner.lock().unwrap().view_switcher = on;
     }
 
-    /// The `show` launch verb / `sendToggle`: show or hide the palette.
-    pub fn palette_toggle(&self) {
-        let mut inner = self.inner.lock().unwrap();
-        if inner.palette_visible {
-            inner.palette_visible = false;
-            inner.ui_push(UiCommand::HidePalette);
-        } else {
-            inner.palette_visible = true;
-            inner.ui_push(UiCommand::ShowPalette);
-        }
-    }
-
     /// `toggleCommand(_:)`: map a hotkey mode name onto a view / toggle.
     pub fn toggle_command(&self, name: &str) {
         match name {
@@ -1582,9 +1409,6 @@ impl SwitcherController {
             }
             "window" => {
                 self.toggle();
-            }
-            "show" => {
-                self.palette_toggle();
             }
             "jira" => {
                 self.hotkey(SlotView::Jira);
@@ -2856,7 +2680,7 @@ mod daemon_ui {
     use crate::ui::theme::{set_current_header_style, HeaderStyle as ThemeHeaderStyle, PopupColors};
     use crate::views::paths::{PathsWindow, ReturnAction as PathsReturn};
     use crate::views::switcher::{
-        PaletteAction, PalettePanel, SwitchFrame, SwitchView,
+        SwitchFrame, SwitchView,
         ViewSwitcherPanel,
     };
     use crate::views::tools::{ToolKind, ToolPanel};
@@ -2897,40 +2721,6 @@ mod daemon_ui {
         static PALETTE_RETURN: Cell<Option<i32>> = const { Cell::new(None) };
         /// That app + when, kept after a pick for the tool panel it opens.
         static PICK_RETURN: Cell<Option<(i32, std::time::Instant)>> = const { Cell::new(None) };
-    }
-
-    /// Picks that are *meant* to bring bansho forward: "Bansho"
-    /// and the shared window's views. Every other pick — every popup (tool
-    /// panels, terminal, paths, screenshot, the finders), all
-    /// non-activating and taking the keyboard without activating us —
-    /// leave the user's app focused.
-    fn pick_keeps_app(action: &PaletteAction) -> bool {
-        let PaletteAction::Command(name) = action;
-        matches!(name.as_str(), "window" | "files" | "jira" | "confluence" | "ai" | "jira-config")
-    }
-
-    /// Re-activate the app Hyper+S was pressed over, *before* the palette is
-    /// ordered out: while we are active with no palette on screen, macOS
-    /// makes the shared window key and AeroSpace follows it to its
-    /// workspace. Returns whether there was an app to go back to.
-    fn palette_hand_back(mtm: MainThreadMarker) -> bool {
-        let Some(pid) = PALETTE_RETURN.with(|c| c.take()) else { return false };
-        PICK_RETURN.with(|c| c.set(Some((pid, std::time::Instant::now()))));
-        if !crate::platform::activate_pid(pid) {
-            NSApplication::sharedApplication(mtm).deactivate();
-        }
-        true
-    }
-
-    /// A pick: hand focus back unless the command wants bansho.
-    fn palette_pick_focus(mtm: MainThreadMarker, action: &PaletteAction) {
-        if pick_keeps_app(action) {
-            if let Some(pid) = PALETTE_RETURN.with(|c| c.take()) {
-                PICK_RETURN.with(|c| c.set(Some((pid, std::time::Instant::now()))));
-            }
-        } else {
-            palette_hand_back(mtm);
-        }
     }
 
     #[allow(deprecated)]
@@ -2993,8 +2783,6 @@ mod daemon_ui {
     /// `DaemonUiState` and do not force `build_window`.
     #[derive(Default)]
     struct PanelState {
-        /// The `show` palette (commands + workspaces).
-        palette: Option<PalettePanel>,
         /// The `/paths` shelf tool window.
         paths: Option<PathsWindow>,
         /// The `openTool` panels (prettyprint / filefast / health-checks).
@@ -3569,12 +3357,6 @@ mod daemon_ui {
         dispatch2::DispatchQueue::main()
             .after(dispatch2::DispatchTime::NOW.time(2_000_000_000), configure_recent_and_shelf)
             .ok();
-        // Build the (hidden) palette panel so the first Hyper+S skips it.
-        dispatch2::DispatchQueue::main()
-            .after(dispatch2::DispatchTime::NOW.time(1_500_000_000), || {
-                on_ui(|ui| ui.prewarm_palette());
-            })
-            .ok();
         // Hyper+X lives in the quick agent, which compiles Vision's accurate
         // OCR model once per bundle id + macOS build; this daemon never
         // compiles it, and its Copy Text (Files / Recents) uses it as soon as
@@ -3741,8 +3523,6 @@ mod daemon_ui {
                     match cmd {
                         UiCommand::Present(v) => self.present(v),
                         UiCommand::Hide => self.hide(),
-                        UiCommand::ShowPalette => self.show_palette(),
-                        UiCommand::HidePalette => self.hide_palette(),
                         UiCommand::ShowSwitcher => self.show_switcher(),
                         UiCommand::HideSwitcher => self.hide_switcher(),
                         UiCommand::Paths(cmd) => self.run_paths_cmd(cmd),
@@ -3988,8 +3768,7 @@ mod daemon_ui {
             }
             match self.ivars().panels.try_borrow() {
                 Ok(p) => {
-                    if p.palette.as_ref().is_some_and(|x| x.is_visible())
-                        || p.tools.values().any(|t| t.is_shown())
+                    if p.tools.values().any(|t| t.is_shown())
                         || p.paths
                             .as_ref()
                             .is_some_and(|w| w.window.as_ref().is_some_and(|win| win.isVisible()))
@@ -4114,122 +3893,6 @@ mod daemon_ui {
             }
         }
 
-        /// Construct the palette panel hidden (launch prewarm; no show, no
-        /// activation). `show_palette` reuses it via `palette.take()`.
-        fn prewarm_palette(&self) {
-            if let Ok(mut p) = self.ivars().panels.try_borrow_mut() {
-                if p.palette.is_none() {
-                    let mut panel = PalettePanel::new();
-                    if let Some(mtm) = MainThreadMarker::new() {
-                        panel.prewarm(mtm);
-                    }
-                    p.palette = Some(panel);
-                }
-            }
-        }
-
-        /// `showViewSwitcher()` — show the Hyper+S palette.
-        fn show_palette(&self) {
-            let Some(mtm) = MainThreadMarker::new() else {
-                return;
-            };
-            let controller = self.ivars().controller.clone();
-            // Never stack the palette behind a level-1000 screenshot overlay.
-            if let Some(shot) = controller.screenshot_controller() {
-                if let Ok(mut c) = shot.try_lock() {
-                    if !c.is_idle() || c.has_recent_open() {
-                        c.abort_session();
-                    }
-                }
-            }
-            let Ok(mut panel_guard) = self.ivars().panels.try_borrow_mut() else {
-                return;
-            };
-            let mut panel = panel_guard
-                .palette
-                .take()
-                .unwrap_or_else(PalettePanel::new);
-            drop(panel_guard);
-            panel.set_rows(controller.hyper_palette_commands());
-            panel.set_callbacks(
-                Box::new({
-                    let c = controller.clone();
-                    move |action: PaletteAction| {
-                        // Runs before the click path orders the palette out.
-                        if let Some(mtm) = MainThreadMarker::new() {
-                            palette_pick_focus(mtm, &action);
-                        }
-                        // Deferred so it runs after the click handler returns:
-                        // a click-pick left the palette window on screen
-                        // (under the tool it opened) until the tool closed.
-                        on_ui(|ui| {
-                            ui.hide_palette_panel();
-                            ui.end_palette(false);
-                        });
-                        let PaletteAction::Command(name) = action;
-                        c.run_palette_command(&name);
-                        c.set_palette_visible(false);
-                    }
-                }),
-                Box::new({
-                    let c = controller.clone();
-                    move || {
-                        c.set_palette_visible(false);
-                        // Esc inside the field: give focus back to the app
-                        // that was frontmost instead of the main window.
-                        if let Some(mtm) = MainThreadMarker::new() {
-                            palette_hand_back(mtm);
-                        }
-                        on_ui(|ui| ui.hide_palette());
-                    }
-                }),
-            );
-            // Centre on the screen under the mouse, not on the (possibly
-            // hidden / other-Space / stale) main window's frame.
-            let m = objc2_app_kit::NSEvent::mouseLocation();
-            let host = crate::platform::screen_containing(m.x, m.y)
-                .or_else(crate::platform::main_screen)
-                .map(|s| s.visible)
-                .map(|v| NSRect::new(NSPoint::new(v.x, v.y), NSSize::new(v.w, v.h)))
-                .unwrap_or_else(|| {
-                    // No screen info at all: fall back to the shared window's
-                    // frame if it exists, else a default-sized rect.
-                    self.ivars()
-                        .state
-                        .borrow()
-                        .as_ref()
-                        .map(|st| st.window.frame())
-                        .unwrap_or_else(|| NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1440.0, 900.0)))
-                });
-            panel.present(
-                mtm,
-                Some(SwitchFrame::new(
-                    host.origin.x,
-                    host.origin.y,
-                    host.size.width,
-                    host.size.height,
-                )),
-            );
-            self.ivars().panels.borrow_mut().palette = Some(panel);
-            crate::app::logging::log_hotkey_shown(None);
-            // Opened from another app (Hyper+S): remember it so a cancel
-            // gives focus back there. We are frontmost = the user was in our
-            // window, and a cancel just leaves them in it.
-            // Ask the frontmost app, not `isActive`: the launch path has
-            // already requested activation by now, so `isActive` reads true
-            // while the user's app is still frontmost.
-            let own = std::process::id() as i32;
-            let front = crate::platform::frontmost_app().map(|a| a.pid).filter(|p| *p != own);
-            PALETTE_RETURN.with(|c| c.set(front));
-            // No `activate_app` here: the palette is a non-activating panel
-            // (`tool_panel`) and takes the keyboard on its own. Activating
-            // bansho made it the focused app, so dismissing the
-            // palette or opening any popup from it let macOS raise the
-            // shared window and AeroSpace jump to its workspace. Only a pick
-            // that opens the shared window activates (its `present`).
-            controller.set_window_count(visible_window_count(mtm));
-        }
-
         /// `showViewSwitcher()` for the Ctrl+B W panel (`state.viewSwitcher`).
         fn show_switcher(&self) {
             let Some(mtm) = MainThreadMarker::new() else {
@@ -4327,71 +3990,15 @@ mod daemon_ui {
                 })
                 .collect();
             panel.set_icons(icons);
-            // `/` lists every palette command (`in-palette`), not just the
-            // Hyper+S `[app] palette` rows.
-            panel.set_commands(
-                controller.registry().palette_commands().iter().map(|c| (c.id.clone(), c.title.clone())).collect(),
-            );
-            panel.set_callbacks(
-                Box::new({
-                    let c = controller.clone();
-                    move |id| c.nav_clicked(id)
-                }),
-                Box::new({
-                    let c = controller.clone();
-                    move |name| c.run_palette_command(&name)
-                }),
-            );
+            panel.set_callbacks(Box::new({
+                let c = controller.clone();
+                move |id| c.nav_clicked(id)
+            }));
             panel.set_on_close(on_close);
             let current = controller.current().map(|v| v.nav_id());
             // Always start on the first row.
             panel.show(&views, current, None);
             views.iter().map(|v| format!("{}|{}", v.name, v.location)).collect()
-        }
-
-        /// Order the palette window out (a click-pick; `hide_palette` minus the
-        /// focus hand-back, which `palette_pick_focus` already did).
-        fn hide_palette_panel(&self) {
-            if let Some(p) = self.ivars().panels.borrow_mut().palette.as_mut() {
-                p.hide_panel();
-            }
-        }
-
-        fn hide_palette(&self) {
-            // Hand focus back first (see `palette_hand_back`), then hide.
-            if let Some(mtm) = MainThreadMarker::new() {
-                palette_hand_back(mtm);
-            }
-            if let Some(panel) = self.ivars().panels.borrow_mut().palette.as_mut() {
-                panel.hide_panel();
-            }
-            self.ivars().controller.set_palette_visible(false);
-            self.end_palette(true);
-        }
-
-        /// The palette closed. The focus hand-back already happened before it
-        /// was ordered out (`palette_hand_back` / `palette_pick_focus`); this
-        /// is the bookkeeping, plus — for a cancel of a palette opened from
-        /// inside the app — handing activation back when nothing of ours is
-        /// left on screen. (The window's `isVisible` can't decide the outside
-        /// case: AeroSpace parks it on another workspace while it still
-        /// reports visible.)
-        fn end_palette(&self, cancelled: bool) {
-            let Some(mtm) = MainThreadMarker::new() else { return };
-            self.ivars().controller.set_window_count(visible_window_count(mtm));
-            if !cancelled || palette_hand_back(mtm) {
-                return;
-            }
-            let main_visible = self
-                .ivars()
-                .state
-                .borrow()
-                .as_ref()
-                .map(|st| st.window.isVisible())
-                .unwrap_or(false);
-            if !main_visible {
-                NSApplication::sharedApplication(mtm).deactivate();
-            }
         }
 
         fn hide_switcher(&self) {
@@ -5112,8 +4719,6 @@ return Some(true)
             enum Out {
                 NotHandled,
                 Consumed,
-                Palette(PaletteAction),
-                PaletteClosed,
                 SwitcherClosed,
                 Nav(i64),
             }
@@ -5126,39 +4731,6 @@ return Some(true)
             let opt = mods.contains(NSEventModifierFlags::Option);
 
             let out = {
-                let mut panels = self.ivars().panels.borrow_mut();
-                if let Some(p) = panels.palette.as_mut() {
-                    if p.has_key() {
-                        use crate::views::switcher::{palette_key, PaletteKey};
-                        match palette_key(code, ctrl, shift, cmd, opt, p.live_query().trim().is_empty()) {
-                            // Hidden in the arm below, after the hand-back.
-                            PaletteKey::Close => Out::PaletteClosed,
-                            // `SwitcherController.handleEscape`: a live query clears instead of hiding.
-                            PaletteKey::ClearQuery => {
-                                p.clear_query();
-                                Out::Consumed
-                            }
-                            // Return, or Cmd+1…9 (run the Nth row, Raycast style).
-                            PaletteKey::Accept => match p.key(code, ctrl, shift, cmd, opt) {
-                                Some(a) => Out::Palette(a),
-                                None => Out::Consumed,
-                            },
-                            // Up/Down/Tab/Ctrl+N/P, Cmd+Up/Down, Left/Right on an empty query.
-                            PaletteKey::Navigate => {
-                                p.key(code, ctrl, shift, cmd, opt);
-                                Out::Consumed
-                            }
-                            PaletteKey::Ignore => Out::NotHandled,
-                        }
-                    } else {
-                        Out::NotHandled
-                    }
-                } else {
-                    Out::NotHandled
-                }
-            };
-            let out = match out {
-                Out::NotHandled => {
                     let mut state = self.ivars().state.borrow_mut();
                     let Some(st) = state.as_mut() else {
                         return false;
@@ -5177,11 +4749,6 @@ return Some(true)
                             } else if code == popup::KEY_TAB {
                                 sw.move_selection(if shift { -1 } else { 1 });
                                 Out::Consumed
-                            } else if (code == popup::KEY_RETURN || code == 76) && sw.command_mode() {
-                                // `/` mode: the search field's Return runs the
-                                // command under the list cursor (consuming it
-                                // here made `/pretty` + Return do nothing).
-                                Out::NotHandled
                             } else if code == popup::KEY_RETURN || code == 76 {
                                 match sw.accept() {
                                     Some(id) => Out::Nav(id),
@@ -5200,42 +4767,11 @@ return Some(true)
                     } else {
                         Out::NotHandled
                     }
-                }
-                other => other,
             };
 
             match out {
                 Out::NotHandled => false,
                 Out::Consumed => true,
-                Out::Palette(action) => {
-                    // Return accepted from the key monitor: decide focus while
-                    // the palette is still up, then close it like a click does
-                    // (it used to linger after Enter).
-                    if let Some(mtm) = MainThreadMarker::new() {
-                        palette_pick_focus(mtm, &action);
-                    }
-                    if let Some(p) = self.ivars().panels.borrow_mut().palette.as_mut() {
-                        p.hide_panel();
-                    }
-                    self.end_palette(false);
-                    let PaletteAction::Command(name) = action;
-                    self.ivars().controller.run_palette_command(&name);
-                    self.ivars().controller.set_palette_visible(false);
-                    true
-                }
-                Out::PaletteClosed => {
-                    // Esc on an empty query: the usual cancel. This path used
-                    // to only hide the panel, leaving the app active.
-                    if let Some(mtm) = MainThreadMarker::new() {
-                        palette_hand_back(mtm);
-                    }
-                    if let Some(p) = self.ivars().panels.borrow_mut().palette.as_mut() {
-                        p.hide_panel();
-                    }
-                    self.ivars().controller.set_palette_visible(false);
-                    self.end_palette(true);
-                    true
-                }
                 Out::SwitcherClosed => {
                     self.ivars().controller.view_switcher_hide();
                     true
@@ -9315,20 +8851,6 @@ return Some(true)
                 return;
             };
             let controller = self.ivars().controller.clone();
-            // A view coming up (a pick, a hotkey, a socket open) replaces the
-            // palette: left over the window it kept the keyboard in a panel
-            // nobody was using, and its Esc then left no key window at all.
-            let palette_up = self
-                .ivars()
-                .panels
-                .borrow()
-                .palette
-                .as_ref()
-                .is_some_and(|p| p.is_visible());
-            if palette_up {
-                self.hide_palette_panel();
-                controller.set_palette_visible(false);
-            }
             let (rect, title, wid, front_pid) = {
                 let mut state = self.ivars().state.borrow_mut();
                 let st = state.get_or_insert_with(|| self.build_window(mtm));
@@ -9939,7 +9461,6 @@ return Some(true)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::registry::PaletteCommand;
 
     use ks_core::app::python_helper::helper_ready_for_tests as helper_ready;
 
@@ -10241,7 +9762,7 @@ mod tests {
         c.install_waker(Arc::new(move || {
             n2.fetch_add(1, Ordering::SeqCst);
         }));
-        c.palette_toggle();
+        c.do_action("switcher");
         assert_eq!(n.load(Ordering::SeqCst), 1);
         c.post_main(|| {});
         assert_eq!(n.load(Ordering::SeqCst), 2, "post_main wakes too");
@@ -10258,42 +9779,6 @@ mod tests {
         assert!(!poll_due(1.0, 1.01, poll_interval_secs(true)));
         assert!(!poll_due(1.0, 1.1, poll_interval_secs(false)));
         assert!(poll_due(1.0, 1.25, poll_interval_secs(false)));
-    }
-
-    #[test]
-    fn palette_toggle_flips_state_and_queue() {
-        let c = controller();
-        let q = install_gui(&c);
-        c.palette_toggle();
-        assert_eq!(c.state_json()["palette"], json!(true));
-        assert_eq!(c.state_json()["viewSwitcher"]["shown"], json!(false));
-        c.palette_toggle();
-        assert_eq!(c.state_json()["palette"], json!(false));
-        // `do:switcher` drives the Ctrl+B W panel, not the palette.
-        c.do_action("switcher");
-        assert_eq!(c.state_json()["viewSwitcher"]["shown"], json!(true));
-        assert_eq!(c.state_json()["palette"], json!(false));
-        c.do_action("switcher-hide");
-        assert_eq!(c.state_json()["viewSwitcher"]["shown"], json!(false));
-        let cmds = q.lock().unwrap().clone();
-        assert_eq!(
-            cmds,
-            vec![
-                UiCommand::ShowPalette,
-                UiCommand::HidePalette,
-                UiCommand::ShowSwitcher,
-                UiCommand::HideSwitcher,
-            ]
-        );
-    }
-
-    #[test]
-    fn toggle_command_handles_show() {
-        let c = controller();
-        c.toggle_command("show");
-        assert_eq!(c.state_json()["palette"], json!(true));
-        c.toggle_command("show");
-        assert_eq!(c.state_json()["palette"], json!(false));
     }
 
     /// L2: an invalid config is rejected (`ok: false`), parked as
@@ -10612,7 +10097,7 @@ mod tests {
     }
 
     #[test]
-    fn register_views_populates_nav_palette_and_dispatches() {
+    fn register_views_populates_nav_and_dispatches() {
         let fixture = "\
 [jira]
 enabled = true
@@ -10636,20 +10121,6 @@ enabled = true
             "files / jira / confluence / ai (Swift navIcons)"
         );
 
-        let titles: Vec<String> =
-            c.registry().palette_commands().iter().map(|p| p.title.clone()).collect();
-        assert_eq!(
-            titles,
-            vec![
-                "jira",
-                "screenshot",
-                "Confluence",
-                "AI",
-                "Bansho",
-            ],
-            "commands.toml rows, then the enabled slot commands and the window"
-        );
-
         assert!(c.screenshot_controller().is_some(), "screenshot handle held");
 
         assert_eq!(c.do_action("compare:start").unwrap()["error"], json!("unknown action compare:start"));
@@ -10659,9 +10130,6 @@ enabled = true
         off.register_views_from_text("");
         let ids: Vec<i64> = off.registry().nav_icons().iter().map(|n| n.id).collect();
         assert_eq!(ids, vec![64, 61], "confluence / ai stay hidden");
-        let titles: Vec<String> =
-            off.registry().palette_commands().iter().map(|p| p.title.clone()).collect();
-        assert_eq!(titles, vec!["Bansho"], "no commands -> just the window");
     }
 
     #[test]
@@ -10853,123 +10321,6 @@ enabled = true
         assert_eq!(count_commands(text), 3, "jira + filefast + paths");
         assert_eq!(count_commands("custom = echo hi\n"), 1, "top-level command");
         assert_eq!(count_commands(""), 0);
-    }
-
-    #[test]
-    fn palette_mirrors_commands_toml_order_and_gates() {
-        // Mirrors the shipped commands.toml: the views are listed (their
-        // labels show), `in-palette = false` sections (screenshot / terminal)
-        // stay out, and palette-first rows lead (the live daemon now lists the
-        // views as well as the tools). The skip-listed views (confluence / ai)
-        // are added by their dedicated blocks, so each must appear exactly
-        // once.
-        let fixture = "\
-[filefast]
-enabled = true
-label = \"Create File\"
-
-[paths]
-enabled = true
-label = \"Find Recent Files\"
-
-[jira]
-enabled = true
-in-palette = true
-label = \"Jira\"
-
-[prettyprint]
-enabled = true
-label = \"Pretty Print\"
-
-[screenshot]
-enabled = true
-in-palette = false
-
-[terminal]
-enabled = true
-in-palette = false
-
-[health-checks]
-enabled = true
-label = \"Health Checks\"
-
-[confluence]
-enabled = true
-label = \"Confluence\"
-
-[ai]
-enabled = true
-label = \"AI\"
-";
-        let mut c = controller();
-        c.register_views_from_text(fixture);
-        let titles: Vec<String> =
-            c.registry().palette_commands().iter().map(|p| p.title.clone()).collect();
-        assert_eq!(
-            titles,
-            vec![
-                "Find Recent Files",
-                "Create File",
-                "Pretty Print",
-                "Jira",
-                "Health Checks",
-                "Confluence",
-                "AI",
-                "Bansho",
-            ]
-        );
-        // The dedicated `listed()` blocks are the only place a view could be
-        // added twice — assert each one shows up exactly once.
-        for title in ["Jira", "Confluence", "AI"] {
-            assert_eq!(
-                titles.iter().filter(|t| *t == title).count(),
-                1,
-                "{title} must appear exactly once"
-            );
-        }
-        // `build_nav` reads the same labels, so the header nav matches the
-        // palette (the old hard-coded, differently-cased labels are gone).
-        let nav_tips: Vec<&str> =
-            c.registry().nav_icons().iter().map(|n| n.tip.as_str()).collect();
-        assert_eq!(
-            nav_tips,
-            vec!["Files", "Jira", "Confluence", "AI"]
-        );
-    }
-
-    #[test]
-    fn nav_and_palette_share_commands_toml_label_overrides() {
-        // Renaming a `label` in commands.toml must move the header nav (and the
-        // pane/switch list, which reads `nav_icons().tip`) together with the
-        // palette — the three surfaces share one source of truth.
-        let fixture = "\
-[confluence]
-enabled = true
-label = \"Wiki\"
-
-[ai]
-enabled = true
-label = \"Assistant\"
-";
-        let mut c = controller();
-        c.register_views_from_text(fixture);
-
-        let nav_tips: Vec<&str> =
-            c.registry().nav_icons().iter().map(|n| n.tip.as_str()).collect();
-        assert_eq!(
-            nav_tips,
-            vec!["Files", "Jira", "Wiki", "Assistant"],
-            "nav tips must take the config labels"
-        );
-
-        let titles: Vec<String> =
-            c.registry().palette_commands().iter().map(|p| p.title.clone()).collect();
-        for label in ["Wiki", "Assistant"] {
-            assert!(
-                titles.iter().any(|t| t == label),
-                "palette must show the overridden label {label}: {titles:?}"
-            );
-        }
     }
 
     #[test]
@@ -11216,61 +10567,6 @@ label = \"Assistant\"
     }
 
     #[test]
-    fn palette_commands_are_listed() {
-        let mut c = controller();
-        c.registry_mut()
-            .add_palette(PaletteCommand::new("ai", "AI", "views"));
-        c.registry_mut()
-            .add_palette(PaletteCommand::new("jira-cfg", "Jira Config", "views").hidden());
-        let s = c.state_json();
-        assert_eq!(s["paletteCommands"], json!(["AI"]));
-    }
-
-    #[test]
-    fn hyper_palette_lists_only_the_configured_commands() {
-        let mut c = controller();
-        for (id, title) in [
-            ("paths", "Find Recent Files"),
-            ("jira", "Jira"),
-            ("filefast", "Create File"),
-            ("prettyprint", "Pretty Print"),
-            ("text-table", "Text to Table"),
-            ("window", "Bansho"),
-        ] {
-            c.registry_mut().add_palette(PaletteCommand::new(id, title, "views"));
-        }
-        // Unset: every palette command.
-        assert_eq!(c.hyper_palette_commands().len(), 6);
-        c.inner.lock().unwrap().settings.palette = ["paths", "filefast", "text-table", "prettyprint", "gone"]
-            .map(String::from)
-            .to_vec();
-        let titles: Vec<String> = c.hyper_palette_commands().into_iter().map(|(_, t)| t).collect();
-        assert_eq!(
-            titles,
-            vec!["Find Recent Files", "Create File", "Text to Table", "Pretty Print"],
-            "config order, unknown ids skipped, nothing else"
-        );
-        assert_eq!(c.state_json()["paletteCommands"], json!(titles));
-        // Ctrl+B W's `/` commands keep the full list.
-        assert_eq!(c.registry().palette_commands().len(), 6);
-    }
-
-    #[test]
-    fn palette_screenshot_has_a_handler() {
-        // `/screenshot` must dispatch (`screenshot:show`), not hit the
-        // `no Rust handler yet` fallback log.
-        let c = controller();
-        c.run_palette_command("screenshot");
-        c.run_palette_command("screenshot-recents");
-        assert!(
-            !c.logs().iter().any(|l| l.contains("no Rust handler")),
-            "palette 'screenshot' must dispatch"
-        );
-        c.run_palette_command("definitely-not-a-command");
-        assert!(c.logs().iter().any(|l| l.contains("no Rust handler")));
-    }
-
-    #[test]
     fn jira_config_hook_selects_the_config_tab_and_reports_state() {
         let c = controller();
         // Unknown verbs still return `{"error": …}`.
@@ -11282,11 +10578,6 @@ label = \"Assistant\"
         assert_eq!(c.state_json()["views"]["jira"]["tab"], json!("config"));
         // The palette name is an alias for the same hook.
         assert_eq!(c.do_action("jira-config"), None);
-        c.run_palette_command("jira-config");
-        assert!(
-            !c.logs().iter().any(|l| l.contains("no Rust handler")),
-            "palette 'jira-config' must dispatch"
-        );
         // The pill's own selection is recorded the same way.
         c.set_jira_tab(crate::views::jira_view::JiraSurface::Tickets);
         assert_eq!(c.state_json()["views"]["jira"]["tab"], json!("tickets"));
