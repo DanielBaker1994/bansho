@@ -12,7 +12,7 @@ case "$ROOT" in *.app/Contents/Resources) APP="${ROOT%/Contents/Resources}" ;; e
 AGENTS="$HOME/Library/LaunchAgents"
 GUI="gui/$(id -u)"
 LEGACY="kitchen-sink workspace-switcher"   # this app's earlier names
-PANES="AllFiles ScreenCapture Accessibility"
+PANES="AllFiles Accessibility"
 LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 
 # ---- shared helpers v1: identical in ~/.dotfiles/setup.sh and every app's setup.sh (setup.sh check compares) ----

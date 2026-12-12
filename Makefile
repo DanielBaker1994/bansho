@@ -4,8 +4,8 @@
 #   make install     build + zip, then install it the way every Mac does: ~/.dotfiles/setup.sh apps
 #   make uninstall   stop, remove the app, login items, privacy grants and caches
 #   make clean       wipe build output and workspace junk (the installed app keeps running)
-#   make test        unit tests (make test SUITE=screenshot for one suite)
-#   make perms       open Full Disk Access / Screen Recording and reveal the app
+#   make test        unit tests (make test SUITE=jira-data for one suite)
+#   make perms       open Full Disk Access / Accessibility and reveal the app
 #   make dmg         distributable .dmg in .build/dist/
 #   make release     push, build, and replace THE GitHub release (the only one) — after every push
 #   make doctor      full-stack health check

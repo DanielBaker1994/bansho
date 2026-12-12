@@ -139,7 +139,7 @@ build_vm_app() {
     say "building release binary …"
     mkdir -p "$VSTATE"
     ( cd "$ROOT/rust" && CARGO_TARGET_DIR="$ROOT/.build/rust-target" \
-        cargo build --release -p ws-rs -p ws-helpers ) >"$VSTATE/cargo.log" 2>&1 \
+        cargo build --release -p ws-rs ) >"$VSTATE/cargo.log" 2>&1 \
         || { tail -30 "$VSTATE/cargo.log"; die "cargo build failed"; }
     rm -rf "$VM_APP"
     cp -R "$ROOT/bansho.app" "$VM_APP"

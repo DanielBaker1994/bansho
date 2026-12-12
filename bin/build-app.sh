@@ -7,7 +7,7 @@
 #
 # Never touches /Applications or running processes: `make install`
 # (~/.dotfiles/setup.sh apps) owns that. This file's existence is also the "repo mode"
-# marker read by pylib/log_hub.py, settings_hub/paths.py and ks-core paths.rs.
+# marker read by pylib/log_hub.py and ks-core paths.rs.
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$DIR/.." && pwd -P)"
@@ -39,7 +39,7 @@ esac
 "$DIR/check-macos.sh"
 command -v cargo >/dev/null || { echo "build-app: cargo not found — run: brew install rust" >&2; exit 1; }
 
-# Stable signing identity keeps TCC grants (Full Disk Access, Screen Recording,
+# Stable signing identity keeps TCC grants (Full Disk Access,
 # Accessibility, mic) sticky across rebuilds: DEVELOPER_ID > a Developer ID
 # Application cert > the first valid codesigning cert > ad-hoc (grants reset
 # on every build). Same rule as murmur's Makefile — both apps share the cert.
@@ -61,7 +61,7 @@ VERSION="${APP_VERSION%.*}.$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null ||
 # ---- compile -----------------------------------------------------------------
 LOG="$(mktemp "${TMPDIR:-/tmp}/bansho-cargo.XXXXXX")"
 echo "cargo build --release …"
-if ! (cd "$ROOT/rust" && cargo build --release -p ws-rs -p ws-helpers) >"$LOG" 2>&1; then
+if ! (cd "$ROOT/rust" && cargo build --release -p ws-rs) >"$LOG" 2>&1; then
     grep -E 'error(\[|:)' -A6 "$LOG" >&2 || tail -40 "$LOG" >&2
     echo "build-app: cargo build failed (full log: $LOG)" >&2
     exit 1
@@ -70,7 +70,7 @@ rm -f "$LOG"
 
 # ---- assemble a fresh bundle (never patch an old one: no stale signatures) ---
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$RES/bin" "$RES/helpers-bin"
+mkdir -p "$APP/Contents/MacOS" "$RES/bin"
 cp "$CARGO_TARGET_DIR/release/$APP_NAME" "$BIN"
 chmod 755 "$BIN"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
@@ -107,11 +107,8 @@ for d in $RESOURCE_LINK_DIRS $RESOURCE_SEED_DIRS; do
     done
 done
 for f in $RESOURCE_BIN; do cp -p "$ROOT/bin/$f" "$RES/bin/$f"; done
-# ks-livetext (Copy Text's Live Text stand-in while Vision's accurate model compiles)
-swiftc -O "$ROOT/bin/ks-livetext.swift" -o "$RES/bin/ks-livetext"
 for f in $RESOURCE_FILES; do cp -p "$ROOT/$f" "$RES/$f"; done
 sed -i '' "s/^APP_VERSION=.*/APP_VERSION=\"$VERSION\"/" "$RES/install.conf"   # setup-home's marker
-for h in $HELPER_BINS; do cp -p "$CARGO_TARGET_DIR/release/$h" "$RES/helpers-bin/$h"; done
 awk '
     /^\[/ { sec = $0 }
     /^config[ \t]*=.*fake\.json/ { next }
@@ -119,7 +116,6 @@ awk '
     # Jira needs a site + token first: off until "Enable Jira" in the menu
     sec == "[jira]" && /^enabled[ \t]*=/ { print "enabled = false"; next }
     # machine-specific defaults only (paths, Jira off until it has a token); app settings ship as-is
-    sec == "[screenshot]" && /^save-path[ \t]*=/ { print "save-path = \"~/Desktop\""; next }
     { print }' "$ROOT/commands.toml" > "$RES/commands.default.toml"
 printf '%s\n' "$VERSION" > "$RES/VERSION"
 
@@ -133,7 +129,6 @@ xattr -cr "$APP"
 OPTS=(--force --sign "$SIGN" --timestamp=none)
 case "$SIGN" in *"Developer ID Application"*) OPTS=(--force --sign "$SIGN" --timestamp --options runtime) ;; esac
 quiet() { "$@" 2> >(grep -v 'replacing existing signature' >&2); }   # cargo's linker signature
-for h in "$RES/helpers-bin/"* "$RES/bin/ks-livetext"; do quiet codesign "${OPTS[@]}" "$h"; done
 quiet codesign "${OPTS[@]}" --identifier "$BUNDLE_ID" --entitlements "$ROOT/entitlements.plist" "$APP"
 codesign --verify --deep --strict "$APP"
 if [ "$SIGN" = - ]; then SIGNED=ad-hoc; else SIGNED="stable local cert"; fi

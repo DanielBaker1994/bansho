@@ -162,13 +162,6 @@ cmd_stack() {
     case "$ROOT" in *.app/Contents/Resources)
         export WS_LINK_ROOT="$WS_HOME"
         res="$ROOT"
-        if [ -d "$res/helpers-bin" ]; then
-            mkdir -p "$HOME/Library/Caches/bansho/helpers"
-            for f in "$res/helpers-bin/"*; do
-                cp -p "$f" "$HOME/Library/Caches/bansho/helpers/" \
-                    && touch "$HOME/Library/Caches/bansho/helpers/$(basename "$f")"
-            done
-        fi
         ;;
     esac
     . "$ROOT/symlinks.sh"
