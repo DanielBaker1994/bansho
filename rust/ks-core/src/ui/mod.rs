@@ -4,7 +4,6 @@ pub mod card;
 pub mod chrome;
 #[cfg(target_os = "macos")]
 pub mod field;
-pub mod inline_rename;
 pub mod list_panel;
 pub mod menu_kit;
 pub mod multi_picker;
@@ -17,14 +16,12 @@ pub mod pill_selector;
 #[cfg(target_os = "macos")]
 pub mod popup_keys;
 pub mod popup;
-pub mod preview_ring;
 #[cfg(target_os = "macos")]
 pub mod quiet_web;
 pub mod sheet;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod style;
-pub mod syntax_text;
 pub mod theme;
 pub mod toast;
 #[cfg(target_os = "macos")]

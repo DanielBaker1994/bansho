@@ -20,7 +20,6 @@ use objc2_web_kit::WKWebView;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum RowsSource {
     Sidebar,
-    Files,
     Jira,
     Confluence,
 }
@@ -125,14 +124,13 @@ impl DaemonUi {
     fn vim_live(&self, pane: &LivePane) -> Option<Live> {
         let current = self.ivars().controller.current();
         match pane.id.as_str() {
-            "sidebar" | "files-sidebar" => {
+            "sidebar" => {
                 let bar = as_any(&*pane.area).downcast_ref::<crate::ui::sidebar::SidebarView>()?;
                 Some(Live::Rows(RowsSource::Sidebar, Some(bar.retain())))
             }
-            "files-list" => Some(Live::Rows(RowsSource::Files, None)),
             "list" if current.is_some_and(|v| v.is_jira()) => Some(Live::Rows(RowsSource::Jira, None)),
             "results" => Some(Live::Rows(RowsSource::Confluence, None)),
-            "search" | "files-filter" | "recent-filter" | "left-path" | "right-path" | "input" => None,
+            "search" | "recent-filter" | "input" => None,
             _ => find_live(&pane.area),
         }
     }
@@ -141,10 +139,6 @@ impl DaemonUi {
     fn vim_rows(&self, src: RowsSource, bar: Option<&crate::ui::sidebar::SidebarView>) -> Option<VimRows> {
         let (texts, cursor, page) = match src {
             RowsSource::Sidebar => bar?.vim_rows(),
-            RowsSource::Files => self.files_surface(|b| {
-                let t: Vec<String> = b.visible_rows().iter().map(|e| e.name.clone()).collect();
-                (t, b.selection(), 20)
-            })?,
             RowsSource::Jira => self.jira_surface(|l| (l.vim_row_texts(), l.selection, 20))?,
             RowsSource::Confluence => self.conf_surface(|cs| {
                 let t: Vec<String> = cs.model.rows.iter().map(|r| r.title.clone()).collect();
@@ -162,9 +156,6 @@ impl DaemonUi {
                     b.vim_move(row);
                 }
             }
-            RowsSource::Files => {
-                self.files_surface(|b| b.list.selection = row);
-            }
             RowsSource::Jira => {
                 self.jira_surface(|l| l.selection = row);
             }
@@ -175,8 +166,6 @@ impl DaemonUi {
     /// `pane.normal` / `pane.insert`: the field ↔ list partner of a pane.
     fn vim_partner(pane: &str, insert: bool) -> Option<&'static str> {
         match (pane, insert) {
-            ("files-filter", false) => Some("files-list"),
-            ("files-list", true) => Some("files-filter"),
             ("search", false) => Some("list"),
             ("list", true) => Some("search"),
             ("results", true) => Some("search"),
@@ -265,11 +254,6 @@ impl DaemonUi {
                 true
             }
             VimAction::ExitToNormal => {
-                // Esc in the Files filter also clears it (it used to leave the
-                // list filtered with no visible way out).
-                if pane_id == "files-filter" {
-                    self.files_escape();
-                }
                 if let Some(p) = normal_to.and_then(|id| panes.iter().find(|p| p.id == id)) {
                     live_panes::take_focus(&w, p);
                 }
@@ -429,7 +413,7 @@ impl DaemonUi {
                     None
                 } else if text {
                     Self::vim_partner_exists(panes, &p.id, false).map(|_| VimMode::Insert)
-                } else if matches!(p.id.as_str(), "sidebar" | "files-sidebar" | "files-list" | "results")
+                } else if matches!(p.id.as_str(), "sidebar" | "results")
                     || (p.id == "list" && self.ivars().controller.current().is_some_and(|v| v.is_jira()))
                     || find_live(&p.area).is_some()
                 {
@@ -482,16 +466,6 @@ impl DaemonUi {
             RowsSource::Sidebar => {
                 let b = bar.as_ref()?;
                 (Retained::into_super(Retained::into_super(b.clone())), b.vim_shown_rects())
-            }
-            RowsSource::Files => {
-                let view = self
-                    .ivars()
-                    .state
-                    .borrow()
-                    .as_ref()
-                    .and_then(|st| st.files.as_ref())
-                    .and_then(|b| b.view.clone())?;
-                view.vim_shown_rows()
             }
             RowsSource::Jira => {
                 let view = self
@@ -601,12 +575,12 @@ impl DaemonUi {
         // whatever pane (list, preview, inspector, file list) has the keyboard.
         let current = self.ivars().controller.current();
         let sidebar_live = if current.is_some_and(|v| v.is_jira())
-            || matches!(current, Some(SlotView::Confluence) | Some(SlotView::Files))
+            || matches!(current, Some(SlotView::Confluence))
         {
             self.live_panes().and_then(|(_, panes)| {
                 panes
                     .iter()
-                    .find(|p| matches!(p.id.as_str(), "sidebar" | "files-sidebar"))
+                    .find(|p| matches!(p.id.as_str(), "sidebar"))
                     .and_then(|p| self.vim_live(p))
             })
         } else {
@@ -639,7 +613,6 @@ impl DaemonUi {
         bar: Option<&crate::ui::sidebar::SidebarView>,
         row: usize,
     ) {
-        use crate::views::files_view::FilesEvent;
         use crate::views::jira_view::JiraEvent;
         match src {
             RowsSource::Sidebar => {
@@ -647,12 +620,6 @@ impl DaemonUi {
                     b.activate_row(row);
                 }
             }
-            RowsSource::Files => self.files_event(FilesEvent::Click {
-                row,
-                cmd: false,
-                shift: false,
-                double: false,
-            }),
             RowsSource::Jira => self.jira_event(JiraEvent::Click { row, double: false }),
             RowsSource::Confluence => self.conf_load_preview(row),
         }

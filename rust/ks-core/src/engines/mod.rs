@@ -1,11 +1,3 @@
 pub mod config_text;
-pub mod file_ops;
-pub mod image_files;
 pub mod list_filter;
-pub mod pane_shot;
-pub mod path_shelf;
-pub mod recent_files;
-pub mod screenshot_annotations;
 pub mod text_edit_keys;
-pub mod ansi_render;
-pub mod screenshot_text;

@@ -12,9 +12,8 @@ pub mod nav {
     pub const JIRA: i64 = 61;
     pub const HOME: i64 = 62;
     pub const BACK: i64 = 63;
-    pub const FILES: i64 = 64;
     pub const CONFLUENCE: i64 = 65;
-    pub const ALL: [i64; 5] = [JIRA, HOME, BACK, FILES, CONFLUENCE];
+    pub const ALL: [i64; 4] = [JIRA, HOME, BACK, CONFLUENCE];
 
     pub fn is_nav_id(id: i64) -> bool {
         ALL.contains(&id)
@@ -24,7 +23,6 @@ pub mod nav {
 /// Mirrors `enum SlotView: String` in `SharedWindow.swift`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum SlotView {
-    Files,
     Jira,
     Detail,
     Releases,
@@ -36,7 +34,6 @@ pub enum SlotView {
 impl SlotView {
     pub fn raw(self) -> &'static str {
         match self {
-            SlotView::Files => "files",
             SlotView::Jira => "jira",
             SlotView::Detail => "detail",
             SlotView::Releases => "releases",
@@ -48,7 +45,6 @@ impl SlotView {
 
     pub fn from_raw(s: &str) -> Option<SlotView> {
         Some(match s {
-            "files" => SlotView::Files,
             "jira" => SlotView::Jira,
             "detail" => SlotView::Detail,
             "releases" => SlotView::Releases,
@@ -76,17 +72,15 @@ impl SlotView {
     /// The header nav-button id this view lights up (mirrors `SharedWindow.navID`).
     pub fn nav_id(self) -> i64 {
         match self {
-            SlotView::Files => nav::FILES,
             SlotView::Confluence => nav::CONFLUENCE,
             v if v.is_jira() => nav::JIRA,
-            _ => nav::FILES,
+            _ => nav::JIRA,
         }
     }
 
     /// The `[app]` icon setting key, if any (mirrors `parseAppConfig`).
     pub fn icon_key(self) -> Option<&'static str> {
         Some(match self {
-            SlotView::Files => "files-icon",
             SlotView::Jira => "jira-icon",
             SlotView::Confluence => "confluence-icon",
             _ => return None,
@@ -95,7 +89,6 @@ impl SlotView {
 
     pub fn title(self) -> &'static str {
         match self {
-            SlotView::Files => "Files",
             SlotView::Confluence => "Confluence",
             v if v.is_jira() => "Jira",
             _ => "Output",
@@ -215,7 +208,6 @@ mod tests {
     #[test]
     fn nav_ids_match_swift() {
         assert_eq!(SlotView::Jira.nav_id(), 61);
-        assert_eq!(SlotView::Files.nav_id(), 64);
         assert_eq!(SlotView::Confluence.nav_id(), 65);
         assert_eq!(SlotView::Detail.nav_id(), 61);
         assert_eq!(SlotView::Releases.nav_id(), 61);
@@ -229,7 +221,7 @@ mod tests {
         for v in [SlotView::Jira, SlotView::Detail, SlotView::Releases, SlotView::Config] {
             assert!(v.is_jira());
         }
-        assert!(!SlotView::Files.is_jira());
+        assert!(!SlotView::Confluence.is_jira());
         for v in [
             SlotView::Detail,
             SlotView::Releases,
@@ -238,13 +230,12 @@ mod tests {
         ] {
             assert!(v.is_sub(), "{v:?} should be sub");
         }
-        assert!(!SlotView::Files.is_sub());
+        assert!(!SlotView::Confluence.is_sub());
     }
 
     #[test]
     fn raw_round_trips() {
         for v in [
-            SlotView::Files,
             SlotView::Jira,
             SlotView::Detail,
             SlotView::Releases,
@@ -261,7 +252,6 @@ mod tests {
 
     #[test]
     fn icon_keys_match_settings() {
-        assert_eq!(SlotView::Files.icon_key(), Some("files-icon"));
         assert_eq!(SlotView::Jira.icon_key(), Some("jira-icon"));
         assert_eq!(SlotView::Confluence.icon_key(), Some("confluence-icon"));
         assert_eq!(SlotView::Detail.icon_key(), None);
@@ -271,20 +261,19 @@ mod tests {
     fn registry_nav_and_palette() {
         let mut r = Registry::new();
         r.set_nav(vec![
-            (SlotView::Files, "Files".into(), None),
             (SlotView::Confluence, "Confluence".into(), Some("c.png".into())),
             (SlotView::Jira, "Jira".into(), None),
         ]);
-        assert_eq!(r.nav_icons().len(), 3);
+        assert_eq!(r.nav_icons().len(), 2);
         assert_eq!(r.nav_on_id_for(SlotView::Detail), Some(61));
     }
 
     #[test]
     fn test_do_first_registered_wins() {
         let mut r = Registry::new();
-        r.register_test_do(|a| (a == "files:open").then(|| json!({"view": "files"})));
-        r.register_test_do(|a| (a == "files:open").then(|| json!({"never": true})));
-        assert_eq!(r.dispatch_test_do("files:open"), Some(json!({"view": "files"})));
+        r.register_test_do(|a| (a == "confluence:open").then(|| json!({"view": "confluence"})));
+        r.register_test_do(|a| (a == "confluence:open").then(|| json!({"never": true})));
+        assert_eq!(r.dispatch_test_do("confluence:open"), Some(json!({"view": "confluence"})));
         assert_eq!(r.dispatch_test_do("unknown"), None);
     }
 }

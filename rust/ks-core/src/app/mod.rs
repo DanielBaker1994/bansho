@@ -7,7 +7,6 @@ pub mod config;
 pub mod hotkey;
 pub mod menu;
 pub mod sections;
-pub mod hooks;
 pub mod registry;
 pub mod socket;
 #[cfg(target_os = "macos")]

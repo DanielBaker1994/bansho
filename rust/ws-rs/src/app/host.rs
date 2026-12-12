@@ -33,12 +33,10 @@ use crate::app::socket::{CommandHandler, Reply};
 use crate::panes::pane_geometry::{PaneDir, Rect};
 use crate::panes::pane_nav::{NavPane, PaneNav, ViewId};
 use crate::panes::vim_keys::VimKeys;
-use crate::views::screenshot::{ScreenshotConfig, ScreenshotController};
 use crate::views::tools::ToolKind;
 
 /// Every `SlotView`, in `testQuery`'s order (`bansho.swift:3111`).
-pub const ALL_VIEWS: [SlotView; 7] = [
-    SlotView::Files,
+pub const ALL_VIEWS: [SlotView; 6] = [
     SlotView::Jira,
     SlotView::Detail,
     SlotView::Releases,
@@ -48,8 +46,7 @@ pub const ALL_VIEWS: [SlotView; 7] = [
 ];
 
 /// The `SharedWindow.escViews` set, for the `escHides` document.
-const ESC_VIEWS: [SlotView; 3] = [
-    SlotView::Files,
+const ESC_VIEWS: [SlotView; 2] = [
     SlotView::Jira,
     SlotView::Confluence,
 ];
@@ -97,8 +94,6 @@ pub enum UiCommand {
     /// Show / hide the Ctrl+B W view switcher (`do:switcher`).
     ShowSwitcher,
     HideSwitcher,
-    /// The paths shelf tool window (`do:paths:*`).
-    Paths(PathsCmd),
     /// Open (or re-raise) one of the `openTool` panels (`do:tool:*`).
     Tool(ToolKind),
     /// Order a tool panel out (`do:tool-close:*`).
@@ -141,15 +136,6 @@ pub enum UiCommand {
     /// `do:input:*` — real key / mouse events posted into the app's own
     /// event queue (`app::synth_input`).
     Input(crate::app::synth_input::InputCmd),
-}
-
-/// The `do:paths:*` grammar's UI side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathsCmd {
-    Show,
-    Hide,
-    Return,
-    Select(usize),
 }
 
 /// The `do:board:*` sub-verbs, dispatched to the real Jira list model.
@@ -226,7 +212,7 @@ pub(crate) fn poll_due(last: f64, now: f64, interval: f64) -> bool {
 }
 
 /// The view the daemon presents when it cold-starts with no launch mode.
-pub const DEFAULT_VIEW: SlotView = SlotView::Files;
+pub const DEFAULT_VIEW: SlotView = SlotView::Jira;
 
 /// The mutable model behind the controller's `Mutex`.
 struct ControllerInner {
@@ -259,18 +245,11 @@ struct ControllerInner {
     key_window: String,
     activations: i64,
     frontmost_pid: i32,
-    screenshot: Value,
-    pane_shot: Value,
     tools: Map<String, Value>,
     view_switcher: bool,
     /// The rows `state.viewSwitcher.rows` reports (pushed by the daemon UI
     /// when the palette is built; empty until then).
     switcher_rows: Vec<String>,
-    /// `state.paths` — the live PathsWindow document pushed by the daemon UI
-    /// (`{"shown": false, "rows": [...]}` until it is built).
-    paths_state: Value,
-    /// `[paths] enabled = "true"`; gates `do:paths:show` like Swift.
-    paths_enabled: bool,
     /// `views.jira.tab` — the Jira view's selected surface (the
     /// `Tickets | Config` pill).
     jira_tab: crate::views::jira_view::JiraSurface,
@@ -406,7 +385,7 @@ impl ControllerInner {
     }
 
     fn cycle(&mut self, dir: i32) {
-        self.open(SlotView::Files);
+        self.open(SlotView::Jira);
         self.logs.push(format!(
             "cycle: dir={dir} now={}",
             self.current.map(|v| v.raw()).unwrap_or("nil")
@@ -449,10 +428,6 @@ impl ControllerInner {
         }
     }
 
-    fn show_files(&mut self) {
-        self.open(SlotView::Files);
-    }
-
     fn esc_hide_count(&self, v: SlotView) -> i64 {
         if let Some(n) = self.esc_sections.get(v.raw()) {
             return *n;
@@ -476,7 +451,7 @@ impl ControllerInner {
 
     /// The socket `state` document. `registry` is passed in because the
     /// controller owns it separately from the mutex-guarded model.
-    fn state_with_registry(&self, registry: &Registry) -> Value {
+    fn state_with_registry(&self, _registry: &Registry) -> Value {
         let mut views = Map::new();
         for v in ALL_VIEWS {
             let m = self.members.get(&v).cloned().unwrap_or_default();
@@ -490,7 +465,7 @@ impl ControllerInner {
             });
             // The `PopupWindow.testState` keys the Swift files / jira
             // members always report (the state probes read these).
-            if matches!(v, SlotView::Files | SlotView::Jira) {
+            if matches!(v, SlotView::Jira) {
                 if let Some(obj) = entry.as_object_mut() {
                     obj.insert("name".into(), json!(v.raw()));
                     obj.insert("findBar".into(), json!(false));
@@ -576,8 +551,6 @@ impl ControllerInner {
             "escHides": Value::Object(esc_hides),
             "pid": std::process::id(),
             "pane": pane,
-            "screenshot": self.screenshot,
-            "paneShot": self.pane_shot,
             "activations": self.activations,
             "frontmostPid": self.frontmost_pid,
             "tools": Value::Object(self.tools.clone()),
@@ -590,7 +563,6 @@ impl ControllerInner {
                 "rows": self.switcher_rows,
                 "selection": 0,
             },
-            "paths": self.paths_state,
         })
     }
 }
@@ -617,9 +589,6 @@ fn cycle_target(views: &[SlotView], cur: Option<SlotView>, dir: i32) -> Option<S
 pub struct SwitcherController {
     inner: Arc<Mutex<ControllerInner>>,
     registry: Registry,
-    /// Handle the view registrations close over, so `do:screenshot:*`
-    /// reaches the same controller the host holds.
-    screenshot_controller: Option<Arc<Mutex<ScreenshotController>>>,
 }
 
 /// `do:` verbs whose only effect is a `UiCommand` to a window that cannot
@@ -627,8 +596,7 @@ pub struct SwitcherController {
 /// state with no window to back it). Refused in headless mode; hide/close
 /// verbs stay accepted (no-ops are fine).
 fn needs_window(action: &str) -> bool {
-    action == "paths:show"
-        || action == "switcher"
+    action == "switcher"
         || action == "jira-jump"
         || action == "reset-size"
         || action.starts_with("window-size:")
@@ -673,7 +641,7 @@ impl SwitcherController {
         let inner = ControllerInner {
             current: None,
             previous: None,
-            last: SlotView::Files,
+            last: SlotView::Jira,
             last_jira: SlotView::Jira,
             stack: Vec::new(),
             history: Vec::new(),
@@ -691,13 +659,9 @@ impl SwitcherController {
             key_window: String::new(),
             activations: 0,
             frontmost_pid: 0,
-            screenshot: json!({ "shown": false, "permission": false, "displays": [], "buttons": [], "objects": [] }),
-            pane_shot: json!({}),
             tools: Map::new(),
             view_switcher: false,
             switcher_rows: Vec::new(),
-            paths_state: json!({ "shown": false, "rows": [] }),
-            paths_enabled: false,
             jira_tab: crate::views::jira_view::JiraSurface::Tickets,
             window_count: 0,
             window_titles: HashMap::new(),
@@ -713,7 +677,6 @@ impl SwitcherController {
         SwitcherController {
             inner: Arc::new(Mutex::new(inner)),
             registry: Registry::new(),
-            screenshot_controller: None,
         }
     }
 
@@ -723,11 +686,6 @@ impl SwitcherController {
 
     pub fn registry(&self) -> &Registry {
         &self.registry
-    }
-
-    /// The shared screenshot controller (held so `do:screenshot:*` works).
-    pub fn screenshot_controller(&self) -> Option<Arc<Mutex<ScreenshotController>>> {
-        self.screenshot_controller.clone()
     }
 
     /// Populate the registry from the ported view modules (palette rows + the
@@ -746,8 +704,6 @@ impl SwitcherController {
             sections.clone(),
         );
 
-        self.inner.lock().unwrap().paths_enabled = section_flag(&sections, "paths", false);
-
         // `cmd.windowName` per view: the section's `name`, else the view name.
         let title_of = |section: &str, fallback: &str| -> String {
             sections
@@ -760,7 +716,6 @@ impl SwitcherController {
         {
             let mut inner = self.inner.lock().unwrap();
             inner.window_titles = [
-                (SlotView::Files, title_of("files", "files")),
                 (SlotView::Jira, title_of("jira", "jira")),
                 (SlotView::Confluence, title_of("confluence", "confluence")),
             ]
@@ -769,15 +724,6 @@ impl SwitcherController {
         }
 
         crate::views::jira::register(&mut self.registry);
-
-        let shot_cfg = ScreenshotConfig::from_entries(
-            &sections.get("screenshot").cloned().unwrap_or_default(),
-        );
-        if shot_cfg.enabled {
-            let controller = ScreenshotController::shared(shot_cfg);
-            crate::views::screenshot::register_controller(&mut self.registry, controller.clone());
-            self.screenshot_controller = Some(controller);
-        }
 
         self.registry.set_nav(self.build_nav(&sections));
     }
@@ -793,7 +739,6 @@ impl SwitcherController {
         let label_of = label_of(sections);
 
         let mut nav = vec![
-            (SlotView::Files, label_of("files", "Files"), icon(&s.files_icon_name)),
             (SlotView::Jira, label_of("jira", "Jira"), icon(&s.jira_icon_name)),
         ];
         if section_flag(sections, "confluence", false) {
@@ -945,21 +890,6 @@ impl SwitcherController {
         self.inner.lock().unwrap().switcher_rows = rows;
     }
 
-    /// Publish the shelf's live document: `state.paths` plus the
-    /// `state.tools.paths` mirror (`testState` + `wid`). The daemon UI calls
-    /// this on every drain (and after each `do:paths:*`) so a key-driven close
-    /// — Esc / Return / click-off, all through `PathsWindow::hide_window` —
-    /// can never leave the doc reading `shown: true`.
-    pub fn set_paths_docs(&self, doc: Value, wid: i64) {
-        let mut tool_doc = doc.clone();
-        if let Some(o) = tool_doc.as_object_mut() {
-            o.insert("wid".into(), json!(wid));
-        }
-        let mut inner = self.inner.lock().unwrap();
-        inner.paths_state = doc;
-        inner.tools.insert("paths".to_string(), tool_doc);
-    }
-
     /// `state.tools.<name>` — a tool panel's `testState` + `wid`/`level`,
     /// pushed by the daemon UI on every drain (`subWindows` mirror).
     pub fn set_tool_state(&self, name: &str, state: Value) {
@@ -990,18 +920,6 @@ impl SwitcherController {
     }
 
     #[cfg(test)]
-    /// `state.paths` — the live `PathsWindow.testState` document.
-    pub fn set_paths_state(&self, state: Value) {
-        self.inner.lock().unwrap().paths_state = state;
-    }
-
-    #[cfg(test)]
-    /// `[paths] enabled` — gates `do:paths:show` (Swift `pathsCommand`).
-    pub fn set_paths_enabled(&self, on: bool) {
-        self.inner.lock().unwrap().paths_enabled = on;
-    }
-
-    #[cfg(test)]
     pub fn logs(&self) -> Vec<String> {
         self.inner.lock().unwrap().logs.clone()
     }
@@ -1014,10 +932,6 @@ impl SwitcherController {
 
     pub fn remove_tool_state(&self, name: &str) {
         self.inner.lock().unwrap().tools.remove(name);
-    }
-
-    pub fn paths_enabled(&self) -> bool {
-        self.inner.lock().unwrap().paths_enabled
     }
 
     /// `cmd.windowName` (the AX window title the UI tests find windows by).
@@ -1231,11 +1145,6 @@ impl SwitcherController {
         use crate::app::registry::nav;
         let mut inner = self.inner.lock().unwrap();
         match id {
-            nav::FILES => {
-                if inner.current != Some(SlotView::Files) {
-                    inner.show_files();
-                }
-            }
             nav::JIRA => {
                 if inner.current.map_or(false, |c| c.is_jira()) {
                     inner.home();
@@ -1342,19 +1251,9 @@ impl SwitcherController {
         inner.settings = settings;
         inner.esc_app = inner.settings.esc_close;
         inner.esc_sections = parse_esc_close(&text);
-        let sections = parse_sections(&text);
-        let shot_cfg = ScreenshotConfig::from_entries(
-            &sections.get("screenshot").cloned().unwrap_or_default(),
-        );
         let using_backup = inner.using_backup;
         inner.logs.push(format!("config reloaded ({commands} commands)"));
-        // Drop the `inner` borrow before locking the screenshot controller
-        // (startup builds it without holding `inner`; inner → controller is the
-        // fallback order).
         drop(inner);
-        if let Some(controller) = self.screenshot_controller.clone() {
-            controller.lock().unwrap().set_config(shot_cfg);
-        }
         json!({
             "ok": !using_backup,
             "commands": commands,
@@ -1406,9 +1305,6 @@ impl SwitcherController {
             "jira-poll-on" | "jira-poll-off" | "jira-poll-toggle" => self.jira_poll(name),
             "jira-setup" => {
                 self.inner.lock().unwrap().ui_push(UiCommand::JiraSetup(None));
-            }
-            "files" => {
-                self.hotkey(SlotView::Files);
             }
             "confluence" => {
                 self.hotkey(SlotView::Confluence);
@@ -1538,23 +1434,6 @@ return Some(match SlotView::from_raw(v) {
                 _ => Some(json!({ "error": "not a card view" })),
             })
 ;
-        }
-        if let Some(rest) = action.strip_prefix("screenshot:") {
-            // `screenshot:*` creates real overlay/pin windows: hop to main like
-            // Swift's `testQuery` (2 s budget) so `MainThreadMarker` is present.
-            if let Some(controller) = self.screenshot_controller.clone() {
-                let rest = rest.to_string();
-                let result = self.run_on_main(
-                    move || crate::views::screenshot::controller_test_do(&controller, &rest),
-                    std::time::Duration::from_secs(2),
-                );
-                
-return Some(Some(match result {
-                    Some(v) => v,
-                    None => json!({ "error": "timeout" }),
-                }))
-;
-            }
         }
         if let Some(v) = action.strip_prefix("pane:") {
             let mut inner = self.inner.lock().unwrap();
@@ -1710,67 +1589,6 @@ return Some(Some(json!({ "error": "key:<spec>" })))
 return Some(None)
 ;
         }
-        if let Some(rest) = action.strip_prefix("paths:") {
-            let mut inner = self.inner.lock().unwrap();
-            match rest {
-                "show" => {
-                    if !inner.paths_enabled {
-                        
-return Some(Some(json!({ "error": "[paths] not enabled" })))
-;
-                    }
-                    if let Some(o) = inner.paths_state.as_object_mut() {
-                        o.insert("shown".into(), json!(true));
-                    }
-                    inner.ui_push(UiCommand::Paths(PathsCmd::Show));
-                    
-return Some(None)
-;
-                }
-                "hide" => {
-                    if let Some(o) = inner.paths_state.as_object_mut() {
-                        o.insert("shown".into(), json!(false));
-                    }
-                    inner.ui_push(UiCommand::Paths(PathsCmd::Hide));
-                    
-return Some(None)
-;
-                }
-                "return" => {
-                    inner.ui_push(UiCommand::Paths(PathsCmd::Return));
-                    
-return Some(None)
-;
-                }
-                sel if sel.starts_with("select:") => {
-                    let Ok(n) = sel[7..].parse::<usize>() else {
-                        
-return Some(Some(json!({ "error": "paths:select:N" })))
-;
-                    };
-                    let rows = inner
-                        .paths_state
-                        .get("rows")
-                        .and_then(Value::as_array)
-                        .map_or(0, Vec::len);
-                    if n >= rows {
-                        
-return Some(Some(json!({ "error": "paths:select: out of range" })))
-;
-                    }
-                    if let Some(o) = inner.paths_state.as_object_mut() {
-                        o.insert("selection".into(), json!(n));
-                    }
-                    inner.ui_push(UiCommand::Paths(PathsCmd::Select(n)));
-                    
-return Some(None)
-;
-                }
-                _ => 
-return Some(Some(json!({ "error": "paths:show|hide|return|select:N" })))
-,
-            }
-        }
         if let Some(style) = action.strip_prefix("header-style:") {
             
 return Some(match HeaderStyle::from_raw(style) {
@@ -1815,20 +1633,6 @@ return Some(match rest {
             })
 ;
         } else if let Some(name) = action.strip_prefix("tool:") {
-            if name == "paths" {
-                if !self.paths_enabled() {
-                    
-return Some(Some(json!({ "error": "not a tool panel: paths" })))
-;
-                }
-                {
-                    let mut inner = self.inner.lock().unwrap();
-                    inner.tools.insert(name.to_string(), json!({ "shown": true }));
-                }
-                
-return Some(self.do_host_action("paths:show"))
-;
-            }
             if let Some(kind) = ToolKind::from_name(name) {
                 let mut inner = self.inner.lock().unwrap();
                 inner
@@ -1845,22 +1649,7 @@ return Some(None)
 return Some(Some(json!({ "error": format!("not a tool panel: {name}") })))
 ;
         } else if let Some(name) = action.strip_prefix("tool-close:") {
-            // Same set `tool:` accepts (incl. `paths`); a bogus name is an
-            // error instead of a silent no-op.
-            if name == "paths" {
-                // `paths` is its own panel: clear its `tools` entry too, then
-                // run the `paths:hide` hook.
-                let mut inner = self.inner.lock().unwrap();
-                if let Some(entry) = inner.tools.get_mut(name) {
-                    if let Some(o) = entry.as_object_mut() {
-                        o.insert("shown".into(), json!(false));
-                    }
-                }
-                drop(inner);
-                
-return Some(self.do_host_action("paths:hide"))
-;
-            }
+            // A bogus name is an error instead of a silent no-op.
             if ToolKind::from_name(name).is_none() {
                 
 return Some(Some(json!({ "error": format!("not a tool panel: {name}") })))
@@ -1995,15 +1784,6 @@ return Some(None)
                 }
             }
             _ => {
-                let rest = action
-                    .split_once(':')
-                    .map(|(_, r)| r)
-                    .unwrap_or_default();
-                if action.starts_with("screenshot:") {
-                    return self.registry.dispatch_test_do(action).or_else(|| {
-                        Some(json!({ "error": format!("unhandled action {rest}") }))
-                    });
-                }
                 // A verb that no registry hook claims is a typo, not a
                 // success: report it so callers (ks-mcp → isError) can see it
                 // (F4).
@@ -2032,137 +1812,6 @@ return Some(None)
             None => work(),
         }
     }
-
-    /// `screenshot[\tWORDS]`: trigger on main; a caller that wants output
-    /// (`--raw`, `--print-geometry`, …) gets the controller's reply bytes once
-    /// the session finishes, everyone else is closed straight away.
-    fn screenshot_message(&self, rest: &str, reply: Reply) {
-        let words: Vec<String> =
-            rest.split('\t').filter(|w| !w.is_empty()).map(str::to_string).collect();
-        let wants_reply = crate::engines::screenshot_annotations::ShotArgs::parse(&words)
-            .map(|a| a.wants_reply())
-            .unwrap_or(false);
-        let reply = if wants_reply { Some(reply) } else { None };
-        let Some(controller) = self.screenshot_controller.clone() else {
-            return;
-        };
-        self.post_main(move || {
-            crate::views::screenshot::run_screenshot_message(controller, words, reply);
-        });
-    }
-
-    /// `pane-shot[\tWORDS]` (`ScreenshotController.paneShot`): render the pane
-    /// off-main, deliver (save / copy) on main, reply with the path,
-    /// `copied`, or `error: …`.
-    fn pane_shot_message(&self, rest: &str, reply: Option<Reply>) {
-        let words: Vec<String> =
-            rest.split('\t').filter(|w| !w.is_empty()).map(str::to_string).collect();
-        let Some(controller) = self.screenshot_controller.clone() else {
-            if let Some(r) = reply {
-                r.send("error: [screenshot] is not enabled");
-            }
-            return;
-        };
-        let cfg = crate::views::screenshot::pane_shot_config(&config::read_config_text().unwrap_or_default());
-        #[cfg(target_os = "macos")]
-        {
-            // The shared body (ks-core) also serves the quick agent; deliveries
-            // go through this daemon's main queue (inline when headless).
-            let queue = self.inner.lock().unwrap().main_queue.clone();
-            let on_main: Box<dyn FnOnce(Box<dyn FnOnce() + Send>) + Send> = Box::new(move |job| match queue {
-                Some(q) => q.lock().unwrap().push(job),
-                None => job(),
-            });
-            self.run_on_main(
-                move || crate::views::screenshot::run_pane_shot_message(controller, words, cfg, reply, on_main),
-                std::time::Duration::from_secs(1),
-            );
-        }
-    }
-
-    /// `window-shot[\tWORDS]`: present the view (if `--view`), then capture the
-    /// shared window's own content straight to a PNG on the main thread — no
-    /// overlay, no activation beyond the present. Replies with the saved path or
-    /// `error: …`.
-    fn window_shot_message(&self, rest: &str, reply: Reply) {
-        use crate::views::screenshot::WindowShotArgs;
-        let words: Vec<String> =
-            rest.split('\t').filter(|w| !w.is_empty()).map(str::to_string).collect();
-        let args = match WindowShotArgs::parse(&words) {
-            Ok(a) => a,
-            Err(e) => {
-                reply.send(&format!("error: {}", e.0));
-                return;
-            }
-        };
-        #[cfg(target_os = "macos")]
-        {
-            use crate::views::screenshot::{
-                screen_capture_permitted, window_self_render_png, window_shot_image,
-            };
-            // Without Screen Recording permission (the test VM) the app draws
-            // its own window instead of capturing the screen.
-            let self_render = !screen_capture_permitted();
-            let target = match args.view.as_deref() {
-                Some(name) => match SlotView::from_raw(name) {
-                    Some(v) => Some(v),
-                    None => {
-                        reply.send(&format!("error: unknown view {name}"));
-                        return;
-                    }
-                },
-                None => self.current(),
-            };
-            // Present unless the view is already up: the capture needs the shared
-            // window on screen with a live window number, and `open` is what a
-            // `do:open:<view>` would do. Re-presenting a showing view put the
-            // keyboard back on its first pane, so a capture moved focus.
-            let view = target.unwrap_or(SlotView::Files);
-            if !(self.is_visible() && self.current() == Some(view)) {
-                self.open(view);
-            }
-            // The `Present` command is drained before this `run_on_main` job, so
-            // the member's `wid` is set by the time the closure runs.
-            let inner = self.inner.clone();
-            let out = crate::engines::pane_shot::expand_tilde(
-                &args.out.clone().unwrap_or_else(default_window_shot_path),
-            );
-            let scale = args.scale;
-            let result = self.run_on_main(
-                move || {
-                    let wid = {
-                        let guard = inner.lock().unwrap();
-                        guard.members.get(&view).map_or(0, |m| m.wid)
-                    };
-                    if wid == 0 {
-                        return Err("no shared window to capture".to_string());
-                    }
-                    let bytes = if self_render {
-                        window_self_render_png(wid as u32)?
-                    } else {
-                        let shot = window_shot_image(wid as u32, scale).map_err(|e| e.0)?;
-                        shot.png.ok_or_else(|| "could not encode PNG".to_string())?
-                    };
-                    std::fs::write(&out, &bytes)
-                        .map_err(|e| format!("could not write {out}: {e}"))?;
-                    Ok(out)
-                },
-                std::time::Duration::from_secs(20),
-            );
-            match result {
-                Some(Ok(path)) => reply.send(&path),
-                Some(Err(e)) => reply.send(&format!("error: {e}")),
-                None => reply.send("error: window-shot timed out"),
-            }
-        }
-    }
-}
-
-/// Default `--out` for `window-shot`: a unique PNG under the process's temp
-/// dir, so callers always get a fresh file without naming one.
-fn default_window_shot_path() -> String {
-    let name = format!("window-shot-{}.png", crate::views::screenshot::epoch_millis());
-    std::env::temp_dir().join(name).to_string_lossy().into_owned()
 }
 
 /// `[section] esc-close` / `vim-esc-close` and `[app] esc-close` from the raw
@@ -2511,24 +2160,10 @@ impl ControllerInner {
 }
 
 impl SwitcherController {
-    /// One main-thread hop per `state`: read the live focus fields and sync
-    /// the screenshot overlay panels' key/wid into the controller.
+    /// One main-thread hop per `state`: read the live focus fields.
     #[cfg(target_os = "macos")]
     fn live_focus(&self) -> Option<LiveFocus> {
-        let shot = self.screenshot_controller.clone();
-        self.run_on_main(
-            move || {
-                let f = daemon_ui::live_focus();
-                if f.is_some() {
-                    if let Some(c) = &shot {
-                        c.lock().unwrap().sync_live_overlay();
-                    }
-                }
-                f
-            },
-            std::time::Duration::from_secs(2),
-        )
-        .flatten()
+        self.run_on_main(daemon_ui::live_focus, std::time::Duration::from_secs(2)).flatten()
     }
 
     /// No daemon UI was installed (`install_ui` / `install_main_queue` never
@@ -2542,25 +2177,13 @@ impl SwitcherController {
 impl CommandHandler for SwitcherController {
     fn state_json(&self) -> Value {
         let live = self.live_focus();
-        let mut v = {
+        let v = {
             let mut inner = self.inner.lock().unwrap();
             if let Some(f) = &live {
                 inner.apply_live_focus(f);
             }
             inner.state_with_registry(&self.registry)
         };
-        // `screenshot` reports its real controller when enabled (the inner
-        // placeholder only covers a disabled/detached tool). Read with
-        // `try_lock`: the main thread holds the mutex while it runs long
-        // AppKit work (the OCR prewarm, a capture) and
-        // this reply is served on the single socket thread — blocking here
-        // wedged every later socket verb until that work finished (old bug #21).
-        if let Some(c) = &self.screenshot_controller {
-            if let Ok(c) = c.try_lock() {
-                v["screenshot"] = c.test_state();
-                v["paneShot"] = c.pane_shot_last.clone();
-            }
-        }
         v
     }
 
@@ -2576,27 +2199,6 @@ impl CommandHandler for SwitcherController {
         result.filter(|v| !v.is_null())
     }
 
-    fn raw_deferred(&self, verb: &str, rest: &str, reply: Reply) -> Option<Reply> {
-        // A headless daemon has no window to capture; refuse instead of
-        // reading the real screen (F0-3).
-        if matches!(verb, "screenshot" | "pane-shot" | "window-shot") && self.is_headless() {
-            reply.send(&format!("error: {verb} unavailable in headless mode"));
-            return None;
-        }
-        match verb {
-            "screenshot-permission" => {
-                #[cfg(target_os = "macos")]
-                let ok = crate::views::screenshot::screen_capture_permitted();
-                reply.send(if ok { "granted" } else { "denied" });
-            }
-            "screenshot" => self.screenshot_message(rest, reply),
-            "pane-shot" => self.pane_shot_message(rest, Some(reply)),
-            "window-shot" => self.window_shot_message(rest, reply),
-            _ => return Some(reply),
-        }
-        None
-    }
-
     fn raw_request(&self, verb: &str, _rest: &str) -> Option<String> {
         match verb {
             "reload" => Some(self.reload_config().to_string()),
@@ -2606,16 +2208,6 @@ impl CommandHandler for SwitcherController {
     }
 
     fn launch(&self, message: &str) {
-        // `reveal\tPATH…` from the quick agent (a screenshot's / the paths
-        // shelf's "reveal in Files"): show the paths in the Files view.
-        if let Some(rest) = message.strip_prefix("reveal\t") {
-            let paths: Vec<String> =
-                rest.split('\t').filter(|p| !p.is_empty()).map(str::to_string).collect();
-            if !paths.is_empty() {
-                crate::platform::run_on_main(move || reveal_in_files(&paths));
-            }
-            return;
-        }
         self.toggle_command(message);
     }
 }
@@ -2630,28 +2222,11 @@ impl CommandHandler for SwitcherController {
 #[cfg(target_os = "macos")]
 pub use daemon_ui::install_daemon_ui;
 
-#[allow(unused_imports)]
-pub use ks_core::app::hooks::{reveal_in_files, screenshot_saved_to_path_shelf, set_reveal_hook};
-#[cfg(target_os = "macos")]
-#[allow(unused_imports)]
-pub use ks_core::app::hooks::{cancel_click_rename, copy_files_toast};
-
-/// The rule-2 popup actions (rename / compress / trash wired to the daemon's
-/// Files backends, with the recents rows repainted) for a standalone popup
-/// showing `path` — the preview panel's right-click menu builds its
-/// `file_context_menu` from these. `sheet` hosts the Rename… prompt. macOS
-/// only: the surface has no AppKit half elsewhere.
-#[cfg(target_os = "macos")]
-#[allow(unused_imports)]
-pub use ks_core::app::hooks::popup_file_menu_actions;
-#[allow(unused_imports)]
-pub use ks_core::app::hooks::popup_rename_commit;
-
 #[cfg(target_os = "macos")]
 mod daemon_ui {
     mod host_vim;
     use super::{
-        MainQueue, PathsCmd, SwitcherController, UiCommand, UiQueue,
+        MainQueue, SwitcherController, UiCommand, UiQueue,
         DEFAULT_VIEW,
     };
     use crate::app::registry::{RectI, SlotView};
@@ -2660,14 +2235,11 @@ mod daemon_ui {
     use crate::ui::popup::{self, KeyAction, MonitorHandle, PopupConfig};
     use crate::ui::shared_window::SlotHostWindow;
     use crate::ui::theme::{set_current_header_style, HeaderStyle as ThemeHeaderStyle, PopupColors};
-    use crate::views::paths::{PathsWindow, ReturnAction as PathsReturn};
     use crate::views::switcher::{
         SwitchFrame, SwitchView,
         ViewSwitcherPanel,
     };
     use crate::views::tools::{ToolKind, ToolPanel};
-    use crate::views::files::FileBrowser;
-    use ks_core::views::files_actions::{cancel_click_rename, pasteboard_file_paths, schedule_click_rename, FilesHost};
     use objc2::rc::{Retained, Weak};
     use serde_json::json;
     use objc2::runtime::{AnyObject, NSObject};
@@ -2744,8 +2316,6 @@ mod daemon_ui {
         content: Retained<NSView>,
         views: HashMap<SlotView, Retained<NSView>>,
         current: Option<SlotView>,
-        /// The files surface (kept so its list keys stay addressable).
-        files: Option<crate::views::files::FileBrowser>,
         /// The live Confluence window (model + view + web preview).
         confluence: Option<ConfState>,
         /// The live Jira list (`ListSession`) + its view.
@@ -2758,13 +2328,11 @@ mod daemon_ui {
         shortcuts: Option<Retained<crate::ui::shortcuts::ShortcutsOverlay>>,
     }
 
-    /// The standalone panels (palette, tool panels, paths shelf, terminal
+    /// The standalone panels (tool panels, terminal
     /// popup). They never show the shared window, so they live outside
     /// `DaemonUiState` and do not force `build_window`.
     #[derive(Default)]
     struct PanelState {
-        /// The `/paths` shelf tool window.
-        paths: Option<PathsWindow>,
         /// The `openTool` panels (health-checks).
         tools: HashMap<String, ToolPanel>,
         /// When each tool panel was opened (the `reclaimToolKey` window).
@@ -2829,64 +2397,6 @@ mod daemon_ui {
         search_gen: u64,
         preview_gen: u64,
         last_hit: Option<(i64, i64, String)>,
-    }
-
-    thread_local! {
-        /// `PathShelf.shared` — the Paths tool's recent-files shelf.
-        static SHELF: RefCell<Option<Rc<RefCell<crate::engines::path_shelf::PathShelf>>>> = const { RefCell::new(None) };
-    }
-
-    /// `configureRecentFiles()` + `configurePathShelf()` at launch: the
-    /// Recent engine starts and feeds the shelf (`onKept` / `onRenamed`).
-    fn configure_recent_and_shelf() {
-        let sections = super::live_sections();
-        crate::views::files::start_recent(&sections.get("files").cloned().unwrap_or_default());
-        let Some(paths) = sections.get("paths") else { return };
-        let limit = paths.get("limit").and_then(|v| v.parse::<i64>().ok()).unwrap_or(500);
-        let p = crate::app::paths::Paths::from_env();
-        let ignore = paths
-            .get("ignore-file")
-            .map(|v| crate::app::config::expand_tilde(v))
-            .filter(|v| !v.is_empty())
-            .map(|v| if v.starts_with('/') { v } else { format!("{}/{v}", p.user_dir()) })
-            .unwrap_or_else(|| format!("{}/config/paths.ignore", p.user_dir()));
-        let shelf = Rc::new(RefCell::new(crate::engines::path_shelf::PathShelf::new()));
-        shelf.borrow_mut().configure(limit, Some(&ignore));
-        let sh = shelf.clone();
-        crate::views::files::with_recent(|r| crate::engines::path_shelf::PathShelf::wire_recent(sh, r));
-        if shelf.borrow().is_empty() {
-            let seed: Vec<(String, f64, Option<String>)> =
-                crate::views::files::recent_snapshot(false).into_iter().map(|e| (e.path, e.at, e.source)).collect();
-            shelf.borrow_mut().seed(&seed);
-        }
-        SHELF.with(|s| *s.borrow_mut() = Some(shelf));
-    }
-
-    fn shelf_entries() -> Vec<crate::engines::path_shelf::Item> {
-        SHELF.with(|s| {
-            s.borrow()
-                .as_ref()
-                .map(|sh| {
-                    // The quick agent writes screenshots into the same file.
-                    sh.borrow_mut().refresh_from_disk();
-                    sh.borrow().entries()
-                })
-                .unwrap_or_default()
-        })
-    }
-
-    /// `PathShelf.add(_:why:)` on the live shelf (main thread). The screenshot
-    /// save path calls this through [`super::screenshot_saved_to_path_shelf`].
-    /// `false` when no live shelf exists in this process (the quick agent,
-    /// or a main daemon without `[paths]`): the caller writes the store file.
-    pub(crate) fn shelf_add(paths: &[String], why: crate::engines::path_shelf::Why) -> bool {
-        SHELF.with(|s| match s.borrow().as_ref() {
-            Some(sh) => {
-                sh.borrow_mut().add(paths, why);
-                true
-            }
-            None => false,
-        })
     }
 
     thread_local! {
@@ -3147,7 +2657,6 @@ mod daemon_ui {
     }
 
     pub struct DaemonUiIvars {
-        files_recent_at: Cell<f64>,
         jira_refresh_at: Cell<f64>,
         controller: Arc<SwitcherController>,
         queue: UiQueue,
@@ -3170,10 +2679,6 @@ mod daemon_ui {
         last_esc_at: Cell<f64>,
         /// The local keyDown guard (`PopupWindow.installMonitors`).
         key_monitor: RefCell<Option<MonitorHandle>>,
-        /// Last poll of the Files folder's modification time, and the
-        /// `(cwd, mtime)` it saw (an outside change re-lists the folder).
-        last_files_check: Cell<f64>,
-        files_dir_stamp: RefCell<Option<(String, std::time::SystemTime)>>,
         /// The polled didResignKey/didBecomeKey observers
         /// (`SharedWindow.checkFocusLoss`).
         focus_watch: RefCell<super::FocusWatch>,
@@ -3241,19 +2746,6 @@ mod daemon_ui {
         queue: UiQueue,
         main_queue: MainQueue,
     ) -> Retained<DaemonUi> {
-        // The shared code (screenshot, file popup, files list) reaches the
-        // daemon's surfaces through `ks_core::app::hooks`.
-        {
-            use ks_core::app::hooks as h;
-            h::set_reveal_hook(|p| reveal_in_files(p));
-            h::set_shelf_add_hook(|paths, why| shelf_add(paths, why));
-            h::set_cancel_click_rename_hook(|| cancel_click_rename());
-            h::set_popup_file_actions_hook(|path, sheet| popup_file_menu_actions(path, sheet));
-            h::set_popup_rename_hook(|path, name| popup_rename_commit(path, name));
-        }
-        // Held for the delayed `prewarm()` (the `controller` itself moves into
-        // the UI ivars below).
-        let shot_prewarm = controller.screenshot_controller();
         // Wake-on-enqueue: one pending main-queue dispatch at a time.
         let wake = Arc::new(super::CoalescingWaker::new(|| {
             crate::platform::run_on_main(|| {
@@ -3268,7 +2760,6 @@ mod daemon_ui {
             controller.install_waker(Arc::new(move || w.wake()));
         }
         let this = DaemonUi::alloc(mtm).set_ivars(DaemonUiIvars {
-            files_recent_at: Cell::new(0.0),
             jira_refresh_at: Cell::new(0.0),
             controller,
             queue,
@@ -3282,8 +2773,6 @@ mod daemon_ui {
             esc_streak: Cell::new(0),
             last_esc_at: Cell::new(0.0),
             key_monitor: RefCell::new(None),
-            last_files_check: Cell::new(0.0),
-            files_dir_stamp: RefCell::new(None),
             focus_watch: RefCell::new(super::FocusWatch::default()),
             last_other_click: Rc::new(Cell::new(0.0)),
             click_monitor: RefCell::new(None),
@@ -3314,15 +2803,6 @@ mod daemon_ui {
                 width: s.pane_focus_width,
             };
         }
-        // The Recent seed runs `mdfind`: start it after launch settles.
-        dispatch2::DispatchQueue::main()
-            .after(dispatch2::DispatchTime::NOW.time(2_000_000_000), configure_recent_and_shelf)
-            .ok();
-        // Hyper+X lives in the quick agent, which compiles Vision's accurate
-        // OCR model once per bundle id + macOS build; this daemon never
-        // compiles it, and its Copy Text (Files / Recents) uses it as soon as
-        // it is cached (`ShotOCR::use_accurate`, ~150 ms load on first use).
-        let _ = shot_prewarm;
         // The window's local keyDown guard (mirrors `PopupWindow.installMonitors`):
         // the block holds the UI weakly so AppKit's monitor retains no cycle.
         let weak = Weak::new(&*ui);
@@ -3337,128 +2817,6 @@ mod daemon_ui {
         // idle wakeups at 0 when hidden.
         ui.sync_active_state();
         ui
-    }
-
-    // -- canonical file-action rows (R4) --------------------------------------
-    //
-    // Context menus used to hand-roll these actions with different wording and
-    // ordering per surface. These helpers give every surface one label and one
-    // closure; callers assemble them in the canonical order
-    // (open → view → copy → edit → navigation).
-
-    /// "Copy Absolute Path": the path text to the pasteboard + the standard toast.
-    fn file_action_copy_path(path: &str) -> crate::ui::menu_kit::MenuEntry {
-        let p = path.to_string();
-        crate::ui::menu_kit::MenuEntry::item("Copy Absolute Path", move || {
-            copy_text_to_pasteboard(&p);
-            crate::ui::toast::show(&format!("Copied {}", tilde_path(&p)), "doc.on.clipboard");
-        })
-    }
-
-    /// "Reveal in Files": show the path in the app's own Files view.
-    fn file_action_reveal(path: &str) -> crate::ui::menu_kit::MenuEntry {
-        let p = path.to_string();
-        crate::ui::menu_kit::MenuEntry::item("Reveal in Files", move || {
-            reveal_in_files(&[p]);
-        })
-    }
-
-    /// The Files view gets every file action from the implementation it
-    /// shares with the quick agent's Find Recent Files.
-    impl FilesHost for DaemonUi {
-        fn files_surface<R>(&self, f: impl FnOnce(&mut FileBrowser) -> R) -> Option<R> {
-            let mut state = self.ivars().state.borrow_mut();
-            let b = state.as_mut().and_then(|st| st.files.as_mut())?;
-            let r = f(b);
-            b.sync_view();
-            Some(r)
-        }
-        fn files_ns_window(&self) -> Option<Retained<objc2_app_kit::NSWindow>> {
-            self.files_window().map(Retained::into_super)
-        }
-        fn focus_files_list(&self) {
-            let target = self.files_surface(|b| b.view.as_ref().map(|v| v.list_view())).flatten();
-            if let (Some(list), Some(st)) = (target, self.ivars().state.borrow().as_ref()) {
-                st.window.makeFirstResponder(Some(&list));
-            }
-        }
-        fn files_open_file(&self, path: &str) {
-            open_path(path)
-        }
-        /// Esc clears the filter (model and field text) and goes back to the list.
-        fn files_escape(&self) {
-            self.files_surface(|b| {
-                if !b.query.is_empty() {
-                    b.set_query("");
-                    if let Some(v) = &b.view {
-                        v.search_field().setStringValue(&NSString::from_str(""));
-                    }
-                }
-            });
-            self.focus_files_list();
-        }
-        fn files_focus(&self) -> (bool, bool) {
-            (self.focused_pane_id().as_deref() == Some("files-list"), self.key_in_text())
-        }
-        fn files_focus_filter(&self, select_all: bool) {
-            self.live_pane_focus("files-filter");
-            if select_all {
-                self.files_select_filter_text();
-            }
-        }
-        /// The field's cwd text is selected on focus, so the typed key
-        /// replaces it.
-        fn files_type_ahead(&self, c: char) -> bool {
-            if self.live_pane_focus("files-filter") {
-                let field = self.files_surface(|b| b.view.as_ref().map(|v| v.search_field())).flatten();
-                if let Some(ed) = field.and_then(|f| f.currentEditor()) {
-                    let ns = NSString::from_str(&c.to_string());
-                    let _: () = unsafe { objc2::msg_send![&*ed, insertText: &*ns] };
-                }
-            }
-            true
-        }
-        fn files_screenshot(&self) -> Option<Arc<std::sync::Mutex<super::ScreenshotController>>> {
-            self.ivars().controller.screenshot_controller()
-        }
-        fn with_host(f: impl FnOnce(&Self)) {
-            if let Some(ui) = UI_WEAK.with(|w| w.borrow().as_ref().and_then(|w| w.load())) {
-                f(&ui);
-            }
-        }
-        fn later(f: impl FnOnce(&Self) + Send + 'static) {
-            on_ui(f)
-        }
-        fn files_remember(&self, key: &str, value: &str) {
-            defaults_set_string(key, value)
-        }
-    }
-
-    impl DaemonUi {
-        /// Files view keys: the two this window adds, then the shared Finder
-        /// table (`FilesHost::files_finder_key`).
-        fn files_key(&self, key: &popup::KeyInput) -> bool {
-            let cmd_only = key.cmd && !key.shift && !key.opt && !key.ctrl;
-            // Cmd+Opt+S: show / hide the sidebar (Cmd+\'s Finder twin).
-            if key.key_code == 1 && key.cmd && key.opt && !key.shift && !key.ctrl {
-                return self.route_rail_toggle();
-            }
-            // Cmd+C typed in the filter while a row is highlighted (Down / Up
-            // there move the row but leave focus in the field): copy the row,
-            // not the query. Only a hand-made partial text selection keeps
-            // the field's own Cmd+C.
-            if key.key_code == 8
-                && cmd_only
-                && self.key_in_text()
-                && self.focused_pane_id().as_deref() == Some("files-filter")
-                && !self.files_filter_partial_selection()
-                && self.files_surface(|b| !b.selected_paths().is_empty()).unwrap_or(false)
-            {
-                self.files_copy();
-                return true;
-            }
-            self.files_finder_key(key)
-        }
     }
 
     impl DaemonUi {
@@ -3486,7 +2844,6 @@ mod daemon_ui {
                         UiCommand::Hide => self.hide(),
                         UiCommand::ShowSwitcher => self.show_switcher(),
                         UiCommand::HideSwitcher => self.hide_switcher(),
-                        UiCommand::Paths(cmd) => self.run_paths_cmd(cmd),
                         UiCommand::Tool(kind) => self.open_tool(kind),
                         UiCommand::ToolClose(name) => self.close_tool(&name),
                         UiCommand::ResetSize => {
@@ -3671,10 +3028,8 @@ mod daemon_ui {
 
         /// The periodic observers (file/focus/Jira/AI/Confluence polls).
         fn poll_tick(&self) {
-            self.poll_files_dir();
             self.watch_focus();
             self.live_pane_refresh();
-            self.refresh_files_recent();
             self.refresh_jira();
             self.poll_conf_hits();
         }
@@ -3725,25 +3080,11 @@ mod daemon_ui {
             }
             match self.ivars().panels.try_borrow() {
                 Ok(p) => {
-                    if p.tools.values().any(|t| t.is_shown())
-                        || p.paths
-                            .as_ref()
-                            .is_some_and(|w| w.window.as_ref().is_some_and(|win| win.isVisible()))
-                    {
+                    if p.tools.values().any(|t| t.is_shown()) {
                         return true;
                     }
                 }
                 Err(_) => return true,
-            }
-            if let Some(shot) = self.ivars().controller.screenshot_controller() {
-                match shot.try_lock() {
-                    Ok(c) => {
-                        if !c.is_idle() {
-                            return true;
-                        }
-                    }
-                    Err(_) => return true,
-                }
             }
             false
         }
@@ -3812,44 +3153,6 @@ mod daemon_ui {
             }
         }
 
-        /// Once a second while Files shows a folder: when its modification
-        /// time moved (a download, another app, the shell), re-list it — the
-        /// list had no watcher and stayed stale until you left the folder.
-        fn poll_files_dir(&self) {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs_f64())
-                .unwrap_or(0.0);
-            if now - self.ivars().last_files_check.get() < 1.0 {
-                return;
-            }
-            self.ivars().last_files_check.set(now);
-            if self.ivars().controller.current() != Some(SlotView::Files) {
-                return;
-            }
-            let changed = {
-                let state = self.ivars().state.borrow();
-                let Some(st) = state.as_ref() else { return };
-                let Some(b) = st.files.as_ref() else { return };
-                // Never re-list under an inline rename.
-                if !st.window.isVisible()
-                    || b.rename.is_some()
-                    || b.rename_editor.is_some()
-                    || crate::ui::inline_rename::active()
-                {
-                    return;
-                }
-                let Some(stamp) = b.dir_stamp() else { return };
-                let mut last = self.ivars().files_dir_stamp.borrow_mut();
-                let changed = last.as_ref().is_some_and(|(cwd, t)| *cwd == b.cwd && *t != stamp);
-                *last = Some((b.cwd.clone(), stamp));
-                changed
-            };
-            if changed {
-                self.files_surface(|b| b.refresh_from_disk());
-            }
-        }
-
         /// `showViewSwitcher()` for the Ctrl+B W panel (`state.viewSwitcher`).
         fn show_switcher(&self) {
             let Some(mtm) = MainThreadMarker::new() else {
@@ -3885,9 +3188,6 @@ mod daemon_ui {
         /// `showViewSwitcher`'s per-view "where it is" (`whereText` / `tabName`).
         fn where_texts(st: &DaemonUiState) -> HashMap<SlotView, String> {
             let mut w = HashMap::new();
-            if let Some(b) = st.files.as_ref() {
-                w.insert(SlotView::Files, b.where_text());
-            }
             if let Some((l, _)) = st.jira.as_ref() {
                 let sb = l.snapshot().sidebar;
                 let t = match &sb.pinned_selected {
@@ -3925,7 +3225,6 @@ mod daemon_ui {
                     // so the pane list stays in step with the header nav and the
                     // palette; only the `[section]` is needed here (for aliases).
                     let section = match n.view {
-                        SlotView::Files => "files",
                         SlotView::Confluence => "confluence",
                         _ => "jira",
                     };
@@ -3964,167 +3263,6 @@ mod daemon_ui {
             drop(state);
             if let Some(mtm) = MainThreadMarker::new() {
                 self.ivars().controller.set_window_count(visible_window_count(mtm));
-            }
-        }
-
-        /// `showPaths` / `do:paths:*` — the shelf tool window.
-        fn run_paths_cmd(&self, cmd: PathsCmd) {
-            let Some(mtm) = MainThreadMarker::new() else {
-                return;
-            };
-            let controller = self.ivars().controller.clone();
-            let mut win = self
-                .ivars()
-                .panels
-                .borrow_mut()
-                .paths
-                .take()
-                .unwrap_or_else(|| PathsWindow::new(PathsReturn::File));
-            match cmd {
-                PathsCmd::Show => {
-                    win.set_items(shelf_entries());
-                    win.show();
-                    win.build(mtm);
-                    if win.on_event.is_none() {
-                        let weak = objc2::rc::Weak::from_retained(&self.retain());
-                        win.set_on_event(Rc::new(move |ev| {
-                            if let Some(ui) = weak.load() {
-                                ui.paths_event(ev);
-                            }
-                        }));
-                    }
-                    win.show_window(mtm);
-                    // Click-off hides the window (and any rename field),
-                    // unless the preview popup took key from a double-click.
-                    if let Some(panel) = &win.window {
-                        panel.set_on_resign(Box::new(|| {
-                            on_ui(|ui| {
-                                if crate::views::file_popup::is_live() {
-                                    return;
-                                }
-                                cancel_click_rename();
-                                crate::ui::inline_rename::cancel();
-                                ui.paths_surface(|w| w.hide_window());
-                            });
-                        }));
-                    }
-                }
-                PathsCmd::Hide => win.hide_window(),
-                PathsCmd::Return => match win.return_action {
-                    PathsReturn::Path => copy_text_to_pasteboard(&win.copy_paths_text()),
-                    PathsReturn::File => { copy_files_toast(&win.copy_files()); }
-                    PathsReturn::Open => {
-                        for p in win.open_paths() {
-                            open_path(&p);
-                        }
-                    }
-                },
-                PathsCmd::Select(n) => win.test_select(n),
-            }
-            let (doc, wid) = (win.test_state(), win.window_number());
-            self.ivars().panels.borrow_mut().paths = Some(win);
-            controller.set_paths_docs(doc, wid);
-            controller.set_window_count(visible_window_count(mtm));
-        }
-
-        /// Run `f` on the paths window, then repaint it.
-        fn paths_surface<R>(&self, f: impl FnOnce(&mut PathsWindow) -> R) -> Option<R> {
-            let mut panels = self.ivars().panels.borrow_mut();
-            let w = panels.paths.as_mut()?;
-            let r = f(w);
-            w.sync_view();
-            Some(r)
-        }
-
-        fn paths_return(&self) {
-            let Some((action, text, files, open)) = self.paths_surface(|w| {
-                (w.return_action, w.copy_paths_text(), w.copy_files(), w.selected_paths())
-            }) else {
-                return;
-            };
-            match action {
-                PathsReturn::Path => copy_text_to_pasteboard(&text),
-                PathsReturn::File => { copy_files_toast(&files); }
-                PathsReturn::Open => {
-                    for p in open {
-                        open_path(&p);
-                    }
-                }
-            }
-            self.paths_surface(|w| w.hide_window());
-        }
-
-        fn paths_event(&self, ev: crate::views::paths::PathsEvent) {
-            use crate::views::paths::PathsEvent as E;
-            match ev {
-                E::Query(q) => {
-                    self.paths_surface(|w| w.set_query(&q));
-                }
-                E::Move(d) => {
-                    self.paths_surface(|w| w.move_by(d));
-                }
-                E::Escape => {
-                    self.paths_surface(|w| w.hide_window());
-                }
-                E::Enter => self.paths_return(),
-                E::Click { row, double } => {
-                    let was_selected = self.paths_surface(|w| {
-                        w.selection = row;
-                        w.last_clicked.replace(row) == Some(row)
-                    });
-                    // Like Finder: clicking a row that is already selected
-                    // renames it once the double-click window passes (a
-                    // first click only selects); a double-click cancels
-                    // that and previews.
-                    if double {
-                        cancel_click_rename();
-                    } else if was_selected == Some(true) {
-                        schedule_click_rename(|| {
-                            if let Some(ui) = UI_WEAK.with(|w| w.borrow().as_ref().and_then(|w| w.load())) {
-                                ui.paths_begin_rename();
-                            }
-                        });
-                    } else {
-                        cancel_click_rename();
-                    }
-                    // Double-click previews in the dismissable FilePopup (copying
-                    // the path stays on Cmd+C / Return, never a click).
-                    if double {
-                        if let Some(Some(path)) =
-                            self.paths_surface(|w| w.rows.get(row).map(|r| r.path.clone()))
-                        {
-                            crate::views::file_popup::show(&path, None);
-                        }
-                    }
-                }
-                E::RowMenu { row, x, y } => {
-                    // One shared core with the Files browser: the rule-2 row
-                    // set plus Rename… / Compress / Move to Trash. The row
-                    // under the pointer is already hit-tested (`FileListView`
-                    // `rightMouseDown:` with `acceptsFirstMouse:` — this
-                    // panel never activates the app), and Rename… prompts in
-                    // a sheet on the panel itself: the popup has no inline
-                    // row editing for a menu pick. Ops repaint the shelf
-                    // rows, so a trashed path leaves no ghost.
-                    let Some(Some(path)) = self.paths_surface(|w| {
-                        w.selection = row;
-                        w.rows.get(row).map(|r| r.path.clone())
-                    }) else {
-                        return;
-                    };
-                    let sheet = self
-                        .paths_surface(|w| {
-                            w.window
-                                .as_ref()
-                                .map(|p| Retained::into_super(Retained::into_super(p.clone())))
-                        })
-                        .flatten();
-                    let entries = crate::views::files::file_context_menu(
-                        &path,
-                        self.popup_file_actions(&path, sheet),
-                    );
-                    crate::ui::menu_kit::popup(entries, None, x, y);
-                }
             }
         }
 
@@ -4222,24 +3360,16 @@ mod daemon_ui {
             }
         }
 
-        /// On-demand: mirror every tool panel's and the paths shelf's
-        /// `testState` into `state.tools` / `state.paths`.
+        /// On-demand: mirror every tool panel's `testState` into `state.tools`.
         fn sync_tools_docs(&self) {
             let mut docs: Vec<(String, serde_json::Value)> = Vec::new();
-            let mut paths_doc: Option<(serde_json::Value, i64)> = None;
             if let Ok(panels) = self.ivars().panels.try_borrow() {
                 for (name, panel) in panels.tools.iter() {
                     docs.push((name.clone(), panel.test_state()));
                 }
-                if let Some(p) = panels.paths.as_ref() {
-                    paths_doc = Some((p.test_state(), p.window_number()));
-                }
             }
             for (name, doc) in docs {
                 self.ivars().controller.set_tool_state(&name, doc);
-            }
-            if let Some((doc, wid)) = paths_doc {
-                self.ivars().controller.set_paths_docs(doc, wid);
             }
         }
 
@@ -4321,35 +3451,11 @@ return Some(true)
 return Some(true)
 ;
             }
-            if crate::ui::inline_rename::active() {
-                
-return Some(false)
-;
-            }
             // An open multi-picker popover owns its keys (↑↓ / Return / Esc).
             if crate::ui::multi_picker::appkit::is_open() {
                 
 return Some(false)
 ;
-            }
-            // Esc / Space close Quick Look even when the panel is not key.
-            {
-                use objc2_app_kit::NSEventModifierFlags as F;
-                let plain = !event.modifierFlags().intersects(F::Command | F::Control | F::Option | F::Shift);
-                if plain && matches!(event.keyCode(), 49 | 53) && !event.isARepeat() {
-                    if let Some(mtm) = MainThreadMarker::new() {
-                        if crate::views::files::close_shared_quick_look(mtm) {
-                            if let Some(st) = self.ivars().state.borrow().as_ref() {
-                                if st.window.isVisible() {
-                                    st.window.makeKeyAndOrderFront(None);
-                                }
-                            }
-                            
-return Some(true)
-;
-                        }
-                    }
-                }
             }
             if self.route_overlay_key(event) {
                 
@@ -4475,17 +3581,6 @@ return Some(true)
                 popup::PrefixOutcome::Passthrough => {}
             }
 
-            // The Files list's type-ahead starts the filter with the typed
-            // letter (`filesKey`). `i` / `a` are also the vim engine's insert
-            // command, which would swallow them — the filter then began one
-            // character short — so the type-ahead gets those two first.
-            if crate::panes::vim_keys::typeahead_before_vim(&key)
-                && self.ivars().controller.current() == Some(SlotView::Files)
-                && self.files_key(&key)
-            {
-                return true;
-            }
-
             // `if !armed, VimKeys.shared.handle(e, in: w)`.
             if self.vim_key(event) {
                 return true;
@@ -4507,20 +3602,13 @@ return Some(true)
             if current.is_some_and(|v| v.is_jira()) && self.jira_key(&key) {
                 return true;
             }
-            if current == Some(SlotView::Files) && self.files_key(&key) {
-                return true;
-            }
             if current == Some(SlotView::Confluence) && self.conf_key(&key) {
                 return true;
             }
             let current = self.ivars().controller.current();
             let cfg = PopupConfig {
                 has_cycle_view_hook: current.is_some(),
-                has_file_browser: current == Some(SlotView::Files),
-                // Only the LIST counts: with the caret in the filter /
-                // address bar, Cmd+A/C/X/V/Z are text edits (rule 1) — they
-                // used to select / copy / paste / undo FILES while you typed.
-                browser_has_focus: current == Some(SlotView::Files) && !self.key_in_text(),
+                has_file_browser: false,
                 esc_close_count: current
                     .map(|v| self.ivars().controller.esc_hide_count(v) as i32)
                     .unwrap_or_else(|| self.ivars().controller.settings().esc_close as i32),
@@ -4529,18 +3617,6 @@ return Some(true)
 
             match popup::route_key(&cfg, key) {
                 KeyAction::Escape(_) => {
-                    if current == Some(SlotView::Files) {
-                        let had = self
-                            .files_surface(|b| {
-                                let had = !b.list.marked.is_empty();
-                                b.list.marked.clear();
-                                had
-                            })
-                            .unwrap_or(false);
-                        if had {
-                            return true;
-                        }
-                    }
                     if current == Some(SlotView::Jira) && self.jira_surface(|l| l.escape_step()) == Some(true) {
                         // `onEscape`: query → board list → pinned list first.
                         return true;
@@ -4559,22 +3635,11 @@ return Some(true)
                 KeyAction::Edit(op) | KeyAction::SheetEdit(op) | KeyAction::Terminal(op) => {
                     self.perform_edit_op(op)
                 }
-                KeyAction::ListMove(delta) if key.shift && current == Some(SlotView::Files) => {
-                    // Shift+↑/↓ grows the marked range from the anchor.
-                    self.files_surface(|b| {
-                        let n = b.list.rows.len() as i64;
-                        if n > 0 {
-                            let to = (b.list.selection as i64 + delta as i64).clamp(0, n - 1);
-                            b.list.extend_selection(to as usize);
-                        }
-                    });
-                    true
-                }
                 KeyAction::ListMove(delta) => self.route_list_move(delta as i64),
-                KeyAction::ListMoveWrap(delta) => self.route_list_move_wrap(delta as i64),
+                KeyAction::ListMoveWrap(_) => false,
                 KeyAction::ListAccept => self.route_list_accept(),
-                KeyAction::ListToggleSelection => self.route_list_toggle(),
-                KeyAction::ListPage(page) => self.route_list_page(page),
+                KeyAction::ListToggleSelection => false,
+                KeyAction::ListPage(_) => false,
                 KeyAction::CycleView(dir) => {
                     self.ivars().controller.cycle(dir);
                     true
@@ -4584,10 +3649,7 @@ return Some(true)
                 KeyAction::PaneResize(dir) => self.route_resize(dir),
                 KeyAction::ResizeStep(sign) => self.route_resize_by(sign),
                 KeyAction::FontStep(sign) => {
-                    if current == Some(SlotView::Files) {
-                        self.files_text_zoom(sign);
-                        true
-                    } else if current.is_some_and(|v| v.is_jira()) {
+                    if current.is_some_and(|v| v.is_jira()) {
                         // The table's text zoom (rows + header scale together).
                         use crate::views::jira_view::{set_zoom, zoom};
                         let z = (((zoom() + 0.1 * sign as f64) * 100.0).round() / 100.0).clamp(0.6, 3.0);
@@ -4610,17 +3672,10 @@ return Some(true)
                 | KeyAction::FindNext(_)
                 | KeyAction::EditorCommit
                 | KeyAction::EditorOpenPath => false,
-                KeyAction::FileBrowser(action) => self.route_file_browser(action),
+                KeyAction::FileBrowser(_) => false,
                 KeyAction::CommandK => match current {
                     Some(v) if v.is_jira() => {
                         self.jira_actions();
-                        true
-                    }
-                    // Files with the caret in the filter bar: Cmd+K still
-                    // copies the selected file's path (the list's own Cmd+K
-                    // goes through `file_browser_key`).
-                    Some(SlotView::Files) => {
-                        self.route_file_browser(popup::FileBrowserAction::CopyPath);
                         true
                     }
                     // Swift wires `onCommandK` only for list windows.
@@ -4639,10 +3694,6 @@ return Some(true)
         /// typing still reaches their search fields.
         fn route_overlay_key(&self, event: &NSEvent) -> bool {
             use objc2_app_kit::NSEventModifierFlags;
-            if self.paths_key(event) {
-                return true;
-            }
-
             enum Out {
                 NotHandled,
                 Consumed,
@@ -4764,11 +3815,10 @@ return Some(true)
                     // `previousNav ?? navFiles`
                     use crate::app::registry::nav;
                     let c = &self.ivars().controller;
-                    let id = c.previous_nav().unwrap_or(nav::FILES);
+                    let id = c.previous_nav().unwrap_or(nav::JIRA);
                     c.nav_clicked(id);
                 }
-                // Ctrl+B W: the in-app view switcher (Files / Confluence
-                // / Jira). Hyper+S keeps the full two-pane palette.
+                // Ctrl+B W: the in-app view switcher (Confluence / Jira).
                 'w' => {
                     let c = &self.ivars().controller;
                     if c.view_switcher_shown() {
@@ -4792,7 +3842,6 @@ return Some(true)
                 return None;
             }
             let panes = match st.current? {
-                SlotView::Files => st.files.as_ref()?.view.as_ref()?.nav_panes(),
                 SlotView::Jira => st.jira.as_ref()?.1.nav_panes(),
                 SlotView::Confluence => st.confluence.as_ref()?.view.nav_panes(),
                 _ => return None,
@@ -4859,40 +3908,6 @@ return Some(true)
                 *self.ivars().live_pane_sig.borrow_mut() = sig;
                 self.ivars().controller.set_live_pane_state(doc);
             }
-        }
-
-        /// Build the live file browser (`makeFileBrowser`): `[files]` root /
-        /// sort / favorites / start page, the Recent engine, and the view's
-        /// event sink routed back to [`Self::files_event`].
-        fn build_files(&self, mtm: MainThreadMarker) -> Option<(FileBrowser, Retained<NSView>)> {
-            let sections = super::live_sections();
-            let section: HashMap<String, String> = sections.get("files").cloned().unwrap_or_default();
-            crate::views::files::start_recent(&section);
-            let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
-            let root = section
-                .get("root")
-                .map(|r| r.trim().to_string())
-                .filter(|r| !r.is_empty())
-                .map(|r| if let Some(rest) = r.strip_prefix('~') { format!("{home}{rest}") } else { r })
-                .unwrap_or(home);
-            let mut browser = FileBrowser::new(&root);
-            browser.configure(&section);
-            if section.get("start").map(|s| s.to_lowercase()) == Some("recent".into()) {
-                browser.show_virtual(0);
-            } else {
-                browser.reload();
-            }
-            browser.build(mtm);
-            if let Some(v) = &browser.view {
-                let weak = objc2::rc::Weak::from_retained(&self.retain());
-                v.set_on_event(Box::new(move |ev| {
-                    if let Some(ui) = weak.load() {
-                        ui.files_event(ev);
-                    }
-                }));
-            }
-            let view = browser.content_view()?;
-            Some((browser, view))
         }
 
         /// The header app-icon menu (`onChromeIconClick`): Theme ▸ and the
@@ -5086,7 +4101,6 @@ return Some(true)
                     view.removeFromSuperview();
                 }
                 match v {
-                    SlotView::Files => st.files = None,
                     SlotView::Confluence => st.confluence = None,
                     _ if v.is_jira() => st.jira = None,
                     _ => {}
@@ -7426,29 +6440,6 @@ return Some(true)
             true
         }
 
-        /// Select the whole address-bar text so typing replaces it (Go to Folder).
-        fn files_select_filter_text(&self) {
-            let field = self.files_surface(|b| b.view.as_ref().map(|v| v.search_field())).flatten();
-            if let Some(ed) = field.and_then(|f| f.currentEditor()) {
-                let nil: Option<&AnyObject> = None;
-                let _: () = unsafe { msg_send![&*ed, selectAll: nil] };
-            }
-        }
-
-        /// True when the filter field holds a text selection that is neither
-        /// empty nor the whole text — i.e. the user picked part of the query.
-        fn files_filter_partial_selection(&self) -> bool {
-            let field = self.files_surface(|b| b.view.as_ref().map(|v| v.search_field())).flatten();
-            let Some(ed) = field.and_then(|f| f.currentEditor()) else { return false };
-            let r = ed.selectedRange();
-            let len = ed.string().length();
-            r.length > 0 && r.length < len
-        }
-
-        fn files_window(&self) -> Option<Retained<SlotHostWindow>> {
-            self.ivars().state.borrow().as_ref().map(|st| st.window.clone())
-        }
-
         /// `true` when the shared window's first responder is an editable
         /// `NSText` (a field editor: the search box or the embedded setup form).
         fn jira_text_focused(&self) -> bool {
@@ -7823,418 +6814,11 @@ return Some(true)
             ui.show(items);
         }
 
-        /// The name column of list row `i` in `list`'s coordinates.
-        fn rename_rect(list: &crate::views::files_view::FileListView, i: usize) -> NSRect {
-            let r = list.row_rect(i);
-            let x = r.x + 30.0 + list.row_indent(i);
-            // A 22pt field centred on the row (rows grow with the list zoom).
-            NSRect::new(NSPoint::new(x, (r.y + (r.height - 22.0) / 2.0).round()), NSSize::new((r.width * 0.55 - x).max(r.width - x - 280.0).max(160.0), 22.0))
-        }
-
-        /// `PathsWindow.beginRename()` (Cmd+R).
-        fn paths_begin_rename(&self) {
-            let Some(Some((i, path, list))) = self.paths_surface(|w| {
-                let i = w.selection;
-                let path = w.rows.get(i)?.path.clone();
-                Some((i, path, w.list.clone()?))
-            }) else {
-                return;
-            };
-            let name = std::path::Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let is_dir = std::path::Path::new(&path).is_dir();
-            let weak = objc2::rc::Weak::from_retained(&self.retain());
-            crate::ui::inline_rename::begin(
-                &list,
-                Self::rename_rect(&list, i),
-                &name,
-                is_dir,
-                crate::ui::theme::PopupThemeDefaults::colors(),
-                12.0,
-                Box::new(move |text| {
-                    let Some(ui) = weak.load() else { return };
-                    let Some(t) = text else { return };
-                    let msg = ui.paths_surface(|w| {
-                        w.begin_rename(&t);
-                        w.commit_rename()
-                    });
-                    if let Some(Some(m)) = msg {
-                        crate::ui::toast::show(&m, "pencil");
-                    }
-                }),
-            );
-        }
-
-        /// `PathsWindow.handleKey` for what the field delegate doesn't see:
-        /// Cmd+C / Cmd+Shift+C, Space / Cmd+Y Quick Look, Cmd+O, Cmd+R,
-        /// Cmd+Shift+R, Cmd+Delete.
-        fn paths_key(&self, event: &NSEvent) -> bool {
-            use crate::views::paths::{key_action, PathsKey};
-            let info = Some(self.ivars().panels.borrow()).and_then(|st| {
-                let w = st.paths.as_ref()?;
-                let win = w.window.as_ref()?;
-                if !win.isKeyWindow() {
-                    return None;
-                }
-                let sel = w
-                    .search
-                    .as_ref()
-                    .and_then(|f| f.currentEditor())
-                    .map(|e| e.selectedRange().length > 0)
-                    .unwrap_or(false);
-                let list_focused = match (win.firstResponder(), &w.list) {
-                    (Some(fr), Some(l)) => std::ptr::eq(
-                        &*fr as *const objc2_app_kit::NSResponder as *const u8,
-                        &**l as *const crate::views::files_view::FileListView as *const u8,
-                    ),
-                    _ => false,
-                };
-                Some((sel, w.query.trim().is_empty(), list_focused))
-            });
-            let Some((text_selected, query_empty, list_focused)) = info else { return false };
-            let key = popup::key_input_from_event(event);
-            let Some(action) = key_action(key, text_selected, query_empty, list_focused) else { return false };
-            let paths = self.paths_surface(|w| w.selected_paths()).unwrap_or_default();
-            match action {
-                // The field delegate already routes these (`PathsEvent`).
-                PathsKey::Hide | PathsKey::Move(..) | PathsKey::RunDefault => return false,
-                PathsKey::CopyFiles => {
-                    copy_files_toast(&paths);
-                }
-                PathsKey::CopyPaths => {
-                    if !paths.is_empty() {
-                        copy_text_to_pasteboard(&paths.join("\n"));
-                        crate::ui::toast::show(&format!("Copied {} path(s)", paths.len()), "doc.on.clipboard");
-                    }
-                }
-                PathsKey::QuickLook => {
-                    if let Some(mtm) = MainThreadMarker::new() {
-                        self.paths_surface(|w| w.toggle_quick_look(mtm));
-                    }
-                }
-                PathsKey::Open => {
-                    for p in &paths {
-                        open_path(p);
-                    }
-                }
-                PathsKey::Reveal => reveal_in_files(&paths),
-                PathsKey::BeginRename => self.paths_begin_rename(),
-                PathsKey::Forget => {
-                    SHELF.with(|s| {
-                        if let Some(sh) = s.borrow().as_ref() {
-                            sh.borrow_mut().remove(&paths);
-                        }
-                    });
-                    self.paths_surface(|w| {
-                        w.set_items(shelf_entries());
-                        w.reload(true);
-                    });
-                }
-            }
-            true
-        }
-
-        // -- shared popup file actions ----------------------------------------
-        //
-        // The row popups without a FileBrowser/inline editor behind them —
-        // the terminal's selected path and the "Find Recent Files" shelf —
-        // run the same `file_context_menu` core against these: Finder-style
-        // ops through the Files view's own backends (rename commits via
-        // `rename_into`, so `record_rename` lands on the UndoStack; trash is
-        // the undo-aware `FileOps::trash`, never `fs::remove`; compress runs
-        // off the main thread like `files_compress`) with its toast wording,
-        // and the recents rows are repainted so a trashed path leaves no
-        // ghost.
-
-        /// The rule-2 actions [`crate::views::files::file_context_menu`]
-        /// needs for a standalone row popup showing `path`. `sheet` hosts
-        /// the Rename… prompt (the caller's panel; `None` → the shared
-        /// window).
-        fn popup_file_actions(
-            &self,
-            path: &str,
-            sheet: Option<Retained<objc2_app_kit::NSWindow>>,
-        ) -> crate::views::files::FileMenuActions {
-            let w = objc2::rc::Weak::from_retained(&self.retain());
-            let (po, pr, pre) = (path.to_string(), path.to_string(), path.to_string());
-            let (pc, pt, pcf) = (path.to_string(), path.to_string(), path.to_string());
-            let pcp = path.to_string();
-            let (wr, wc, wt) = (w.clone(), w.clone(), w);
-            crate::views::files::FileMenuActions {
-                open: Some(Box::new(move || open_path(&po))),
-                reveal: Some(Box::new(move || reveal_in_files(&[pr]))),
-                rename: Some(Box::new(move || {
-                    if let Some(ui) = wr.load() {
-                        ui.popup_prompt_rename(pre, sheet);
-                    }
-                })),
-                compress: Some(Box::new(move || {
-                    if let Some(ui) = wc.load() {
-                        ui.popup_compress(&pc);
-                    }
-                })),
-                trash: Some(Box::new(move || {
-                    if let Some(ui) = wt.load() {
-                        ui.popup_trash(&pt);
-                    }
-                })),
-                copy_file: Some(Box::new(move || {
-                    copy_files_toast(&[pcf]);
-                })),
-                copy_path: Some(Box::new(move || copy_text_to_pasteboard(&pcp))),
-            }
-        }
-
-        /// Finder-style "Rename…" for surfaces with no row to edit over:
-        /// the same `form_sheet` prompt the old tree Rename… flow used
-        /// when its rail hides the row, and the same commit semantics
-        /// ([`Self::popup_rename_commit`]).
-        fn popup_prompt_rename(
-            &self,
-            path: String,
-            sheet: Option<Retained<objc2_app_kit::NSWindow>>,
-        ) {
-            let name = std::path::Path::new(&path)
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if name.is_empty() {
-                return;
-            }
-            let Some(window) = sheet.or_else(|| {
-                self.ivars()
-                    .state
-                    .borrow()
-                    .as_ref()
-                    .map(|st| Retained::into_super(st.window.clone()))
-            }) else {
-                return;
-            };
-            let weak = objc2::rc::Weak::from_retained(&self.retain());
-            crate::ui::sheet::form_sheet(
-                &window,
-                "Rename",
-                &tilde_path(&path),
-                vec![crate::ui::sheet::FormRow::new("Name", &name, "")],
-                "Rename",
-                move |answer| {
-                    let Some(text) = answer.and_then(|v| v.into_iter().next()) else { return };
-                    if let Some(ui) = weak.load() {
-                        let _ = ui.popup_rename_commit(&path, &text);
-                    }
-                },
-            );
-        }
-
-        /// the shared rename pattern on [`crate::views::files::rename_into`]:
-        /// the "Renamed to …" toast on success, the warning on failure, and
-        /// the recents rows repainted either way the shelf changed. The
-        /// destination comes back to the caller so a preview can follow the
-        /// renamed file.
-        fn popup_rename_commit(
-            &self,
-            path: &str,
-            name: &str,
-        ) -> Result<Option<String>, String> {
-            let r = crate::views::files::rename_into(path, name);
-            match &r {
-                Err(msg) => crate::ui::toast::show(msg, "exclamationmark.triangle.fill"),
-                Ok(Some(dst)) => {
-                    let n = std::path::Path::new(dst)
-                        .file_name()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    crate::ui::toast::show(&format!("Renamed to {n}"), "pencil");
-                    self.refresh_paths_recents();
-                }
-                Ok(None) => {}
-            }
-            r
-        }
-
-        /// Zip `path` beside itself like `files_compress`: off the main
-        /// thread, "Compressing …" then "Created …", and the recents rows
-        /// repainted so the archive shows up — pushed into the shelf first
-        /// (the screenshot-save pattern), because the FSEvents feed lags the
-        /// refresh by its latency (and only covers its watched roots), so a
-        /// zip made here would otherwise miss the live list.
-        fn popup_compress(&self, path: &str) {
-            let paths = vec![path.to_string()];
-            crate::ui::toast::show(
-                &format!("Compressing {}\u{2026}", copied_what(&paths)),
-                "doc.zipper",
-            );
-            std::thread::spawn(move || {
-                let res = crate::views::files::compress_paths(&paths);
-                on_ui(move |ui| match res {
-                    Ok(zip) => {
-                        let name = std::path::Path::new(&zip)
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        shelf_add(&[zip], crate::engines::path_shelf::Why::Created);
-                        crate::ui::toast::show(&format!("Created {name}"), "checkmark.circle.fill");
-                        ui.refresh_paths_recents();
-                    }
-                    Err(msg) => crate::ui::toast::show(&msg, "exclamationmark.triangle.fill"),
-                });
-            });
-        }
-
-        /// "Move to Trash" the way `files_trash` does — the undo-aware
-        /// `FileOps::trash` and its toast wording — then repaint the
-        /// recents rows (`PathShelf::entries` drops gone paths, so the
-        /// trashed row is no longer a ghost).
-        fn popup_trash(&self, path: &str) {
-            use crate::engines::file_ops::FileOps;
-            let paths = vec![path.to_string()];
-            let o = FileOps::trash(&paths, FileOps::shared());
-            match o.failed {
-                Some(msg) => crate::ui::toast::show(&msg, "exclamationmark.triangle.fill"),
-                None => {
-                    crate::ui::toast::show(
-                        &format!("Moved {} item(s) to the Trash \u{b7} \u{2318}Z undoes", paths.len()),
-                        "checkmark.circle.fill",
-                    );
-                    self.refresh_paths_recents();
-                }
-            }
-        }
-
-        /// Repaint a live "Find Recent Files" popup from the shelf model
-        /// (fed by the recent-files engine): re-read the entries, keeping
-        /// the selection where the row survives.
-        fn refresh_paths_recents(&self) {
-            self.paths_surface(|w| {
-                w.set_items(shelf_entries());
-                w.reload(true);
-            });
-        }
-
-        /// Show `paths` in the app's **own** file browser (`SlotView::Files`)
-        /// instead of macOS Finder: a directory becomes the root, a file opens
-        /// its parent with the file selected (all `paths` are marked). This is
-        /// the one entry point every "reveal / show in Finder" action uses.
-        fn open_in_files(&self, paths: &[String]) {
-            let wanted: Vec<String> = paths
-                .iter()
-                .map(|p| crate::views::files::standardize(p))
-                .collect();
-            let Some(first) = wanted.first() else { return };
-            let dir = if std::path::Path::new(first).is_dir() {
-                first.clone()
-            } else {
-                std::path::Path::new(first)
-                    .parent()
-                    .map(|d| d.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| first.clone())
-            };
-            self.ivars().controller.open(SlotView::Files);
-            self.present(SlotView::Files);
-            self.files_surface(|b| {
-                b.cd(&dir);
-                b.list.marked.clear();
-                for (i, e) in b.list.rows.iter().enumerate() {
-                    if wanted.iter().any(|w| w == &e.path) {
-                        b.list.marked.insert(i);
-                    }
-                }
-                if let Some(i) = b.list.rows.iter().position(|e| wanted.iter().any(|w| w == &e.path))
-                {
-                    b.list.selection = i;
-                }
-            });
-        }
-
-        /// The Recent / Arrived lists follow the engine (Swift
-        /// `recentChanged`, here polled every 2 s while the browser shows one).
-        fn refresh_files_recent(&self) {
-            let now = now_secs();
-            if now - self.ivars().files_recent_at.get() < 2.0 {
-                return;
-            }
-            self.ivars().files_recent_at.set(now);
-            if self.ivars().controller.current() != Some(SlotView::Files) {
-                return;
-            }
-            let mut state = self.ivars().state.borrow_mut();
-            let Some(st) = state.as_mut() else { return };
-            if !st.window.isVisible() {
-                return;
-            }
-            let Some(b) = st.files.as_mut() else { return };
-            if !b.in_recent() || !b.query.is_empty() {
-                return;
-            }
-            let v = b.virtual_index.unwrap_or(0);
-            let fresh = b.recent_entries(v == 1);
-            let changed = fresh.len() != b.all.len()
-                || fresh
-                    .iter()
-                    .zip(b.all.iter())
-                    .any(|(a, cur)| a.path != cur.path || a.trailing_text != cur.trailing_text);
-            if !changed {
-                return;
-            }
-            let keep = b.list.rows.get(b.list.selection).map(|e| e.path.clone());
-            b.all = fresh;
-            b.refilter();
-            if let Some(k) = keep {
-                if let Some(i) = b.list.rows.iter().position(|e| e.path == k) {
-                    b.list.selection = i;
-                }
-            }
-            b.sync_view();
-        }
-
         // -- list keys (`PopupWindow.listKey` on the focused list) ------------
 
         fn route_list_move(&self, delta: i64) -> bool {
             match self.ivars().controller.current() {
-                Some(SlotView::Files) => self
-                    .files_surface(|b| b.list.move_selection(delta))
-                    .is_some(),
                 Some(v) if v.is_jira() => self.jira_surface(|l| jira_move(l, delta, false)).is_some(),
-                _ => false,
-            }
-        }
-
-        fn route_list_move_wrap(&self, delta: i64) -> bool {
-            match self.ivars().controller.current() {
-                Some(SlotView::Files) => {
-                    let n = self.files_surface(|b| b.visible_rows().len()).unwrap_or(0);
-                    if n == 0 {
-                        return false;
-                    }
-                    self.files_surface(|b| {
-                        let cur = b.selection() as i64;
-                        b.list.selection = ((cur + delta).rem_euclid(n as i64)) as usize;
-                    });
-                    true
-                }
-                _ => false,
-            }
-        }
-
-        fn route_list_page(&self, page: popup::PageMove) -> bool {
-            match self.ivars().controller.current() {
-                Some(SlotView::Files) => {
-                    let n = self.files_surface(|b| b.visible_rows().len()).unwrap_or(0);
-                    if n == 0 {
-                        return false;
-                    }
-                    self.files_surface(|b| {
-                        let cur = b.selection();
-                        // Paging / jumping drops a stale multi-selection.
-                        b.list.marked.clear();
-                        b.list.selection = match page {
-                            popup::PageMove::Home => 0,
-                            popup::PageMove::End => n - 1,
-                            popup::PageMove::Up => cur.saturating_sub(10),
-                            popup::PageMove::Down => (cur + 10).min(n - 1),
-                        };
-                    });
-                    true
-                }
                 _ => false,
             }
         }
@@ -8243,30 +6827,8 @@ return Some(true)
         /// a file (a directory re-roots the browser and swaps the view tree).
         fn route_list_accept(&self) -> bool {
             match self.ivars().controller.current() {
-                Some(SlotView::Files) => self.files_open_selected(),
                 Some(v) if v.is_jira() => {
                     self.jira_event(crate::views::jira_view::JiraEvent::OpenDetail);
-                    true
-                }
-                _ => false,
-            }
-        }
-
-        fn route_list_toggle(&self) -> bool {
-            match self.ivars().controller.current() {
-                Some(SlotView::Files) => {
-                    let n = self.files_surface(|b| b.visible_rows().len()).unwrap_or(0);
-                    if n == 0 {
-                        return false;
-                    }
-                    self.files_surface(|b| {
-                        let i = b.selection();
-                        if b.list.marked.contains(&i) {
-                            b.list.marked.remove(&i);
-                        } else {
-                            b.list.marked.insert(i);
-                        }
-                    });
                     true
                 }
                 _ => false,
@@ -8433,13 +6995,6 @@ return Some(true)
         /// sidebar flipped itself; the owner re-lays-out).
         fn apply_rail(&self, v: SlotView, on: bool) {
             match v {
-                SlotView::Files => {
-                    self.files_surface(|b| {
-                        if let Some(view) = &b.view {
-                            view.set_rail(on);
-                        }
-                    });
-                }
                 SlotView::Jira => {
                     if let Some(view) = self.jira_view() {
                         view.set_rail(on);
@@ -8452,53 +7007,12 @@ return Some(true)
             }
         }
 
-        /// File-browser modified keys (`FilePopup` subset).
-        fn route_file_browser(&self, action: popup::FileBrowserAction) -> bool {
-            if self.ivars().controller.current() != Some(SlotView::Files) {
-                return false;
-            }
-            match action {
-                popup::FileBrowserAction::MoveDown => self.route_list_move(1),
-                popup::FileBrowserAction::MoveUp => self.route_list_move(-1),
-                popup::FileBrowserAction::SelectAll => {
-                    self.files_surface(|b| b.list.select_all()).is_some()
-                }
-                popup::FileBrowserAction::CopyPath => {
-                    let path = self.files_surface(|b| {
-                        b.selected_paths().into_iter().next().unwrap_or_default()
-                    });
-                    match path {
-                        Some(p) if !p.is_empty() => {
-                            copy_text_to_pasteboard(&p);
-                            true
-                        }
-                        _ => false,
-                    }
-                }
-                popup::FileBrowserAction::FocusFilterBar => {
-                    self.files_surface(|_| ()).is_some()
-                }
-                popup::FileBrowserAction::Rename => {
-                    self.files_begin_rename(None);
-                    true
-                }
-                popup::FileBrowserAction::Copy
-                | popup::FileBrowserAction::Paste
-                | popup::FileBrowserAction::Cut
-                | popup::FileBrowserAction::Undo => false,
-            }
-        }
-
         /// On-demand files/jira/confluence `views.*` selection extras.
         fn sync_member_states(&self) {
-            let mut files_state = None;
             let mut jira_state = None;
             let mut conf_w = None;
             if let Ok(state) = self.ivars().state.try_borrow() {
                 if let Some(st) = state.as_ref() {
-                    if let Some(b) = st.files.as_ref() {
-                        files_state = Some(b.test_state());
-                    }
                     if let Some((list, view)) = st.jira.as_ref() {
                         let mut v = list.view_state();
                         if let Some(o) = v.as_object_mut() {
@@ -8510,11 +7024,6 @@ return Some(true)
                     }
                     conf_w = st.confluence.as_ref().map(|cs| cs.view.sidebar_width());
                 }
-            }
-            if let Some(v) = files_state {
-                self.ivars()
-                    .controller
-                    .set_view_state(SlotView::Files, v);
             }
             if let Some(v) = jira_state {
                 self.ivars()
@@ -8642,26 +7151,7 @@ return Some(true)
                     }
                     let bounds = st.content.bounds();
                     if !st.views.contains_key(&v) {
-                        let view = if v == SlotView::Files {
-                            match self.build_files(mtm) {
-                                Some((browser, view)) => {
-                                    if let (Some(fv), Some(z)) = (
-                                        browser.view.as_ref(),
-                                        defaults_string("textZoom.files").and_then(|z| z.parse::<f64>().ok()),
-                                    ) {
-                                        fv.list_view().set_zoom(z.clamp(0.6, 3.0));
-                                    }
-                                    if let Some(fv) = browser.view.as_ref() {
-                                        if defaults_string("filesPreview").as_deref() == Some("0") {
-                                            fv.set_preview_shown(false);
-                                        }
-                                    }
-                                    st.files = Some(browser);
-                                    view
-                                }
-                                None => placeholder(mtm, v),
-                            }
-                        } else if v == SlotView::Confluence {
+                        let view = if v == SlotView::Confluence {
                             let cs = self.build_confluence(mtm);
                             let root: Retained<NSView> = Retained::into_super(Retained::into_super(cs.view.clone()));
                             self.wire_sidebar_divider(SlotView::Confluence, &cs.view.divider());
@@ -8727,7 +7217,6 @@ return Some(true)
             }
             if self.focused_pane_id().is_none() {
                 let order: &[&str] = match v {
-                    SlotView::Files => &["files-filter"],
                     SlotView::Confluence => &["search"],
                     v if v.is_jira() => &["search"],
                     _ => &[],
@@ -8882,7 +7371,6 @@ return Some(true)
                 content,
                 views: HashMap::new(),
                 current: None,
-                files: None,
                 jira: None,
                 confluence: None,
                 prefix: popup::PrefixState::new(),
@@ -8901,7 +7389,6 @@ return Some(true)
     /// The `commands.toml` section that holds a view's colors (`cmd.name`).
     fn theme_section(v: SlotView) -> &'static str {
         match v {
-            SlotView::Files => "files",
             SlotView::Confluence => "confluence",
             _ => "jira",
         }
@@ -8935,8 +7422,6 @@ return Some(true)
         }
         let jira_accent = srgb(0.36, 0.62, 0.95);
         match v {
-            SlotView::Files => named_image("NSFolder")
-                .unwrap_or_else(|| glyph_icon("folder.fill", "F", jira_accent, 32.0)),
             SlotView::Confluence => glyph_icon("book.pages", "C", jira_accent, 32.0),
             _ => glyph_icon("ticket", "J", jira_accent, 32.0),
         }
@@ -9042,53 +7527,8 @@ return Some(true)
         crate::platform::open_url(url);
     }
 
-    /// Show `paths` in the app's own file browser (`SlotView::Files`) — the
-    /// uniform replacement for every "Reveal in Files" action. Looks the live
-    /// UI up through [`UI_WEAK`] (callers are main-thread menu/key handlers
-    /// that hold no `&DaemonUi`).
-    pub(crate) fn reveal_in_files(paths: &[String]) {
-        if paths.is_empty() {
-            return;
-        }
-        let ui = UI_WEAK.with(|w| w.borrow().as_ref().and_then(|w| w.load()));
-        if let Some(ui) = ui {
-            ui.open_in_files(paths);
-        }
-    }
-
-    /// [`DaemonUi::popup_file_actions`] for a popup that lives outside the
-    /// daemon's surfaces (the preview panel builds its own menu): the UI is
-    /// looked up through [`UI_WEAK`] like [`reveal_in_files`]. Before the UI
-    /// is up nothing is wired, and the caller shows no menu.
-    pub(crate) fn popup_file_menu_actions(
-        path: &str,
-        sheet: Option<Retained<objc2_app_kit::NSWindow>>,
-    ) -> crate::views::files::FileMenuActions {
-        match UI_WEAK.with(|w| w.borrow().as_ref().and_then(|w| w.load())) {
-            Some(ui) => ui.popup_file_actions(path, sheet),
-            None => crate::views::files::FileMenuActions::default(),
-        }
-    }
-
-    /// [`DaemonUi::popup_rename_commit`] for the same outside-`daemon_ui`
-    /// callers; the destination comes back so a preview can re-target it.
-    pub(crate) fn popup_rename_commit(path: &str, name: &str) -> Result<Option<String>, String> {
-        match UI_WEAK.with(|w| w.borrow().as_ref().and_then(|w| w.load())) {
-            Some(ui) => ui.popup_rename_commit(path, name),
-            None => crate::views::files::rename_into(path, name),
-        }
-    }
-
     fn copy_text_to_pasteboard(text: &str) {
         let _ = crate::platform::set_text(text);
-    }
-
-    use ks_core::app::hooks::{copied_what, copy_files_to_pasteboard, copy_files_toast};
-
-    /// Open a file the user picked: images, PDFs, docs and short text show in the
-    /// lightweight preview window (Esc closes); anything else goes to its default app.
-    fn open_path(path: &str) {
-        crate::views::file_popup::show(path, None);
     }
 
     /// The shared window's (minimum, default) content sizes on the main
@@ -9211,8 +7651,6 @@ mod tests {
         "escHides",
         "pid",
         "pane",
-        "screenshot",
-        "paneShot",
         "activations",
         "frontmostPid",
         "tools",
@@ -9261,7 +7699,7 @@ mod tests {
     #[test]
     fn state_shape_defaults() {
         let c = controller();
-        c.set_member(SlotView::Files, false, false, None);
+        c.set_member(SlotView::Jira, false, false, None);
         let s = c.state_json();
         assert_eq!(s["view"], json!(""));
         assert_eq!(s["visible"], json!(false));
@@ -9274,54 +7712,11 @@ mod tests {
             Some(std::process::id() as u64)
         );
         assert!(s["pane"].is_object());
-        assert!(s["views"]["files"].is_object());
-        assert_eq!(s["views"]["files"]["shown"], json!(false));
+        assert!(s["views"]["jira"].is_object());
+        assert_eq!(s["views"]["jira"]["shown"], json!(false));
         assert!(s["views"].get("notes").is_none(), "the notes view is gone");
         assert_eq!(s["viewSwitcher"]["shown"], json!(false));
         assert!(s["viewSwitcher"]["rows"].is_array());
-        assert_eq!(s["paths"]["shown"], json!(false));
-    }
-
-    /// The socket serves one request per connection on a single thread, so a
-    /// `state` reply that blocks on a tool controller mutex stalls *every*
-    /// later verb until it is let go. The main thread holds the screenshot
-    /// controller across long AppKit work (the OCR prewarm ran Vision while
-    /// holding it), and that is how the notes find-bar flow's next verb timed
-    /// out for 20 s with the app looking wedged (old bug #21). `state` must
-    /// therefore read the controller with `try_lock`.
-    #[test]
-    fn state_does_not_block_on_a_busy_controller_lock() {
-        use std::sync::mpsc;
-        use std::time::Duration;
-
-        let mut c = controller();
-        c.register_views_from_text("[screenshot]\nenabled = true\n");
-        let c = std::sync::Arc::new(c);
-        let _queue = install_gui(&c);
-        let shot = c.screenshot_controller().expect("screenshot controller");
-
-        // Stand in for main being inside the prewarm / a capture: the tool's
-        // mutex is held while the reply is produced.
-        let busy = shot.lock().unwrap();
-        let (tx, rx) = mpsc::channel();
-        let worker = c.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(worker.state_json());
-        });
-        let got = rx.recv_timeout(Duration::from_secs(2));
-        drop(busy);
-        let state = got.expect("state_json blocked on the screenshot controller mutex");
-        assert!(state["screenshot"].is_object() || state["screenshot"].is_null(),
-                "state still carries the screenshot section");
-    }
-
-    #[test]
-    fn prewarm_plan_marks_the_controller_warm() {
-        let mut shot = crate::views::screenshot::ScreenshotController::new();
-        assert!(!shot.prewarmed);
-        let _ = shot.prewarm_plan();
-        assert!(shot.prewarmed, "prewarm_plan marks the controller warm");
-        assert!(shot.prewarm_plan().is_none(), "the OCR warm-up runs at most once");
     }
 
     #[test]
@@ -9349,9 +7744,9 @@ mod tests {
     fn dispatch_open_and_cycle() {
         let c = controller();
         assert_eq!(c.do_action("cycle"), None);
-        assert_eq!(c.current(), Some(SlotView::Files));
+        assert_eq!(c.current(), Some(SlotView::Jira));
         assert_eq!(c.do_action("cycle"), None);
-        assert_eq!(c.current(), Some(SlotView::Files), "no header views: cycle stays on Files");
+        assert_eq!(c.current(), Some(SlotView::Jira), "no header views: cycle stays on Jira");
         assert_eq!(c.do_action("hide"), None);
         assert_eq!(c.current(), None);
         assert_eq!(c.do_action("home"), None);
@@ -9359,15 +7754,15 @@ mod tests {
     }
 
     #[test]
-    fn cycle_and_cycle_back_fall_back_to_files() {
+    fn cycle_and_cycle_back_fall_back_to_jira() {
         // With no header views registered, both cycle verbs land on Files.
         let c = controller();
         c.open(SlotView::Confluence);
         assert_eq!(c.do_action("cycle-back"), None);
-        assert_eq!(c.current(), Some(SlotView::Files));
+        assert_eq!(c.current(), Some(SlotView::Jira));
         c.open(SlotView::Confluence);
         assert_eq!(c.do_action("cycle"), None);
-        assert_eq!(c.current(), Some(SlotView::Files));
+        assert_eq!(c.current(), Some(SlotView::Jira));
     }
 
     #[test]
@@ -9430,28 +7825,6 @@ mod tests {
         let err = c.do_action("tool-close:").unwrap();
         assert_eq!(err["error"], json!("not a tool panel: "));
         assert_eq!(c.do_action("tool-close:health"), None);
-    }
-
-    #[test]
-    fn paths_docs_republish_after_a_key_driven_close() {
-        // N2: Esc / Return / click-off close the shelf through
-        // `PathsWindow::hide_window` (not `do:paths:hide`). The daemon UI
-        // republishes `state.paths` + `state.tools.paths` every drain, so the
-        // live (hidden) doc must land in one publish.
-        use crate::views::paths::{PathsWindow, ReturnAction};
-        let c = controller();
-        let mut w = PathsWindow::new(ReturnAction::File);
-        w.show();
-        c.set_paths_docs(w.test_state(), 4316);
-        assert_eq!(c.state_json()["paths"]["shown"], json!(true));
-        assert_eq!(c.state_json()["tools"]["paths"]["wid"], json!(4316));
-        w.hide_window();
-        c.set_paths_docs(w.test_state(), 4316);
-        let s = c.state_json();
-        assert_eq!(s["paths"]["shown"], json!(false));
-        assert_eq!(s["paths"]["key"], json!(false));
-        assert_eq!(s["tools"]["paths"]["shown"], json!(false));
-        assert_eq!(s["tools"]["paths"]["wid"], json!(4316));
     }
 
     #[test]
@@ -9664,18 +8037,18 @@ mod tests {
         c.open(SlotView::Confluence);
         c.set_member(SlotView::Confluence, true, true, None);
         c.set_member_wid(SlotView::Confluence, 7);
-        c.set_member(SlotView::Files, false, true, None);
+        c.set_member(SlotView::Jira, false, true, None);
         let mut inner = c.inner.lock().unwrap();
         // another app is frontmost: nothing of ours is key
         inner.apply_live_focus(&LiveFocus { active: false, frontmost: 1, ..Default::default() });
         assert!(!inner.active);
         assert_eq!(inner.frontmost_pid, 1);
         assert!(!inner.members[&SlotView::Confluence].key);
-        assert!(!inner.members[&SlotView::Files].key);
+        assert!(!inner.members[&SlotView::Jira].key);
         // the host window is key: only the current view reports key
         inner.apply_live_focus(&LiveFocus { active: true, key_wid: 7, ..Default::default() });
         assert!(inner.members[&SlotView::Confluence].key);
-        assert!(!inner.members[&SlotView::Files].key);
+        assert!(!inner.members[&SlotView::Jira].key);
     }
 
     #[test]
@@ -9814,8 +8187,8 @@ mod tests {
     #[test]
     fn no_ui_queue_stays_headless() {
         let c = controller();
-        c.open(SlotView::Files); // must not panic without a UI installed
-        assert_eq!(c.current(), Some(SlotView::Files));
+        c.open(SlotView::Jira); // must not panic without a UI installed
+        assert_eq!(c.current(), Some(SlotView::Jira));
     }
 
     #[test]
@@ -9839,19 +8212,17 @@ enabled = true
         let ids: Vec<i64> = c.registry().nav_icons().iter().map(|n| n.id).collect();
         assert_eq!(
             ids,
-            vec![64, 61, 65],
-            "files / jira / confluence (Swift navIcons)"
+            vec![61, 65],
+            "jira / confluence (Swift navIcons)"
         );
 
-        assert!(c.screenshot_controller().is_some(), "screenshot handle held");
-
         assert_eq!(c.do_action("compare:start").unwrap()["error"], json!("unknown action compare:start"));
-        assert_eq!(c.do_action("screenshot:close"), None, "handled: falls through to state");
+        assert!(c.do_action("screenshot:close").unwrap()["error"].is_string(), "the screenshot verbs are gone");
 
         let mut off = controller();
         off.register_views_from_text("");
         let ids: Vec<i64> = off.registry().nav_icons().iter().map(|n| n.id).collect();
-        assert_eq!(ids, vec![64, 61], "confluence / ai stay hidden");
+        assert_eq!(ids, vec![61], "confluence stays hidden");
     }
 
     #[test]
@@ -10051,8 +8422,7 @@ enabled = true
         // leave state untouched (no `shown: true` with nothing behind it).
         let c = controller();
         for action in [
-            "paths:show",
-            "tool:jira",
+            "tool:health-checks",
             "switcher",
             "jira-jump",
             "reset-size",
@@ -10067,7 +8437,6 @@ enabled = true
             );
         }
         let s = c.state_json();
-        assert_eq!(s["paths"]["shown"], json!(false));
         assert_eq!(s["viewSwitcher"]["shown"], json!(false));
         assert!(s["tools"].as_object().map_or(true, |o| o.is_empty()));
     }
@@ -10076,8 +8445,8 @@ enabled = true
     fn back_returns_to_previous_view() {
         let c = controller();
         assert_eq!(c.do_action("open:confluence"), None);
-        assert_eq!(c.do_action("open:files"), None);
-        assert_eq!(c.current(), Some(SlotView::Files));
+        assert_eq!(c.do_action("open:jira"), None);
+        assert_eq!(c.current(), Some(SlotView::Jira));
         assert_eq!(c.do_action("back"), None);
         assert_eq!(c.current(), Some(SlotView::Confluence));
     }
@@ -10085,7 +8454,7 @@ enabled = true
     #[test]
     fn back_twice_walks_the_history_stack() {
         let c = controller();
-        for v in ["open:jira", "open:confluence", "open:files"] {
+        for v in ["open:jira", "open:confluence", "open:jira"] {
             assert_eq!(c.do_action(v), None);
         }
         assert_eq!(c.do_action("back"), None);
@@ -10111,11 +8480,11 @@ enabled = true
 
         // `hide` then `show` re-presents the same view.
         let c = controller();
-        assert_eq!(c.do_action("open:files"), None);
+        assert_eq!(c.do_action("open:jira"), None);
         assert_eq!(c.do_action("hide"), None);
         assert_eq!(c.current(), None);
         assert_eq!(c.do_action("show"), None);
-        assert_eq!(c.current(), Some(SlotView::Files));
+        assert_eq!(c.current(), Some(SlotView::Jira));
         assert_eq!(c.state_json()["visible"], json!(true));
 
         // `show:<view>` opens the named view; unknown views error.
@@ -10168,28 +8537,27 @@ enabled = true
     #[test]
     fn cycle_walks_the_header_views_both_ways() {
         use SlotView::*;
-        let views = [Files, Jira, Confluence];
-        assert_eq!(cycle_target(&views, Some(Files), 1), Some(Jira));
-        assert_eq!(cycle_target(&views, Some(Confluence), 1), Some(Files), "wraps forward");
-        assert_eq!(cycle_target(&views, Some(Files), -1), Some(Confluence), "wraps back");
+        let views = [Jira, Confluence];
+        assert_eq!(cycle_target(&views, Some(Jira), 1), Some(Confluence));
+        assert_eq!(cycle_target(&views, Some(Confluence), 1), Some(Jira), "wraps forward");
+        assert_eq!(cycle_target(&views, Some(Jira), -1), Some(Confluence), "wraps back");
         assert_eq!(cycle_target(&views, Some(Detail), 1), Some(Confluence), "a Jira sub view is Jira");
-        assert_eq!(cycle_target(&views, Some(Releases), -1), Some(Files), "a Jira sub view counts as Jira");
-        assert_eq!(cycle_target(&views, None, 1), Some(Files));
-        assert_eq!(cycle_target(&[], Some(Files), 1), None);
+        assert_eq!(cycle_target(&views, Some(Releases), -1), Some(Confluence), "a Jira sub view counts as Jira");
+        assert_eq!(cycle_target(&views, None, 1), Some(Jira));
+        assert_eq!(cycle_target(&[], Some(Jira), 1), None);
 
         let mut c = controller();
         c.registry_mut().set_nav(vec![
-            (Files, "Files".into(), None),
             (Jira, "Jira".into(), None),
             (Confluence, "Confluence".into(), None),
         ]);
-        c.open(Files);
+        c.open(Jira);
         let mut seen = vec![];
-        for _ in 0..3 {
+        for _ in 0..2 {
             assert_eq!(c.do_action("cycle"), None);
             seen.push(c.current().unwrap());
         }
-        assert_eq!(seen, [Jira, Confluence, Files]);
+        assert_eq!(seen, [Confluence, Jira]);
         assert_eq!(c.do_action("cycle-back"), None);
         assert_eq!(c.current(), Some(Confluence));
         assert_eq!(c.do_action("cycle-back"), None);
@@ -10222,50 +8590,12 @@ enabled = true
     fn dispatch_tool_open_and_close() {
         let c = controller();
         install_gui(&c);
-        // Without an enabled [paths] command, `tool:paths` is not a tool panel.
         let err = c.do_action("tool:paths").unwrap();
         assert_eq!(err["error"], json!("not a tool panel: paths"));
-        c.set_paths_enabled(true);
-        assert_eq!(c.do_action("tool:paths"), None);
-        assert_eq!(c.state_json()["tools"]["paths"]["shown"], json!(true));
-        assert_eq!(c.state_json()["paths"]["shown"], json!(true));
-        assert_eq!(c.do_action("tool-close:paths"), None);
-        assert_eq!(c.state_json()["tools"]["paths"]["shown"], json!(false));
-        assert_eq!(c.state_json()["paths"]["shown"], json!(false));
-    }
-
-    #[test]
-    fn paths_grammar_gates_on_enabled_and_queues() {
-        let c = controller();
-        let q = install_gui(&c);
-        let err = c.do_action("paths:show").unwrap();
-        assert_eq!(err["error"], json!("[paths] not enabled"));
-        c.set_paths_enabled(true);
-        assert_eq!(c.do_action("paths:show"), None);
-        assert_eq!(c.state_json()["paths"]["shown"], json!(true));
-        // Selection is bounds-checked against the reported rows (F3).
-        c.set_paths_state(json!({ "shown": true, "rows": [{}, {}, {}] }));
-        assert_eq!(c.do_action("paths:select:2"), None);
-        assert_eq!(c.state_json()["paths"]["selection"], json!(2));
-        assert_eq!(c.do_action("paths:select:x").unwrap()["error"], json!("paths:select:N"));
-        assert_eq!(c.do_action("paths:select:-1").unwrap()["error"], json!("paths:select:N"));
-        assert_eq!(
-            c.do_action("paths:select:9").unwrap()["error"],
-            json!("paths:select: out of range")
-        );
-        assert_eq!(c.do_action("paths:hide"), None);
-        assert_eq!(c.state_json()["paths"]["shown"], json!(false));
-        let err = c.do_action("paths:bogus").unwrap();
-        assert_eq!(err["error"], json!("paths:show|hide|return|select:N"));
-        let cmds = q.lock().unwrap().clone();
-        assert_eq!(
-            cmds,
-            vec![
-                UiCommand::Paths(PathsCmd::Show),
-                UiCommand::Paths(PathsCmd::Select(2)),
-                UiCommand::Paths(PathsCmd::Hide),
-            ]
-        );
+        assert_eq!(c.do_action("tool:health-checks"), None);
+        assert_eq!(c.state_json()["tools"]["health-checks"]["shown"], json!(true));
+        assert_eq!(c.do_action("tool-close:health-checks"), None);
+        assert_eq!(c.state_json()["tools"]["health-checks"]["shown"], json!(false));
     }
 
     #[test]

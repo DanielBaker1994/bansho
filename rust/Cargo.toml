@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["ws-rs", "ks-core", "ws-helpers"]
+members = ["ws-rs", "ks-core"]
 
 [profile.release]
 opt-level = 3
