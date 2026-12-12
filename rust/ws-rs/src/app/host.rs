@@ -37,7 +37,7 @@ use crate::views::screenshot::{ScreenshotConfig, ScreenshotController};
 use crate::views::tools::ToolKind;
 
 /// Every `SlotView`, in `testQuery`'s order (`bansho.swift:3111`).
-pub const ALL_VIEWS: [SlotView; 8] = [
+pub const ALL_VIEWS: [SlotView; 7] = [
     SlotView::Files,
     SlotView::Jira,
     SlotView::Detail,
@@ -45,13 +45,11 @@ pub const ALL_VIEWS: [SlotView; 8] = [
     SlotView::Config,
     SlotView::Output,
     SlotView::Confluence,
-    SlotView::Ai,
 ];
 
 /// The `SharedWindow.escViews` set, for the `escHides` document.
-const ESC_VIEWS: [SlotView; 4] = [
+const ESC_VIEWS: [SlotView; 3] = [
     SlotView::Files,
-    SlotView::Ai,
     SlotView::Jira,
     SlotView::Confluence,
 ];
@@ -765,7 +763,6 @@ impl SwitcherController {
                 (SlotView::Files, title_of("files", "files")),
                 (SlotView::Jira, title_of("jira", "jira")),
                 (SlotView::Confluence, title_of("confluence", "confluence")),
-                (SlotView::Ai, title_of("ai", "ai")),
             ]
             .into_iter()
             .collect();
@@ -805,9 +802,6 @@ impl SwitcherController {
                 label_of("confluence", "Confluence"),
                 icon(&s.confluence_icon_name),
             ));
-        }
-        if section_flag(sections, "ai", false) {
-            nav.push((SlotView::Ai, label_of("ai", "AI"), icon(&s.ai_icon_name)));
         }
         nav
     }
@@ -1254,11 +1248,6 @@ impl SwitcherController {
                     inner.open(SlotView::Confluence);
                 }
             }
-            nav::AI => {
-                if inner.current != Some(SlotView::Ai) {
-                    inner.open(SlotView::Ai);
-                }
-            }
             nav::HOME => inner.home(),
             nav::BACK => inner.back(false),
             _ => {}
@@ -1424,9 +1413,6 @@ impl SwitcherController {
             "confluence" => {
                 self.hotkey(SlotView::Confluence);
             }
-            "ai" => {
-                self.hotkey(SlotView::Ai);
-            }
             "paths" => {
                 let shown = self
                     .inner
@@ -1544,7 +1530,7 @@ return Some(match SlotView::from_raw(v) {
                 Some(view)
                     if matches!(
                         view,
-                        SlotView::Confluence | SlotView::Ai
+                        SlotView::Confluence
                     ) =>
                 {
                     None
@@ -2760,8 +2746,6 @@ mod daemon_ui {
         current: Option<SlotView>,
         /// The files surface (kept so its list keys stay addressable).
         files: Option<crate::views::files::FileBrowser>,
-        /// The live AI window.
-        ai: Option<AIState>,
         /// The live Confluence window (model + view + web preview).
         confluence: Option<ConfState>,
         /// The live Jira list (`ListSession`) + its view.
@@ -2832,18 +2816,6 @@ mod daemon_ui {
             .iter()
             .filter(|w| w.isVisible())
             .count() as i64
-    }
-
-    /// `AIWindow`'s live pieces.
-    pub(crate) struct AIState {
-        model: crate::views::ai::AIWindowModel,
-        view: Retained<crate::views::ai_view::AIView>,
-        was_running: bool,
-        set_input: Option<String>,
-        /// The polished text, to replace the input as one undoable edit.
-        replace_input: Option<String>,
-        /// When to re-render the Outlook preview after typing (debounced).
-        preview_due: Option<f64>,
     }
 
     /// `ConfluenceWindow`'s live pieces.
@@ -3705,7 +3677,6 @@ mod daemon_ui {
             self.refresh_files_recent();
             self.refresh_jira();
             self.poll_conf_hits();
-            self.poll_ai();
         }
 
         /// The repeating 30 ms timer (armed only while active). Commands do not
@@ -3746,9 +3717,6 @@ mod daemon_ui {
                     if st.window.isVisible()
                         || st.switcher.as_ref().is_some_and(|x| x.is_visible())
                     {
-                        return true;
-                    }
-                    if st.ai.as_ref().is_some_and(|a| a.model.is_running() || a.was_running) {
                         return true;
                     }
                 }
@@ -3931,9 +3899,6 @@ mod daemon_ui {
             if let Some(c) = st.confluence.as_ref() {
                 w.insert(SlotView::Confluence, c.model.where_text());
             }
-            if let Some(a) = st.ai.as_ref() {
-                w.insert(SlotView::Ai, a.model.where_text());
-            }
             w
         }
 
@@ -3962,7 +3927,6 @@ mod daemon_ui {
                     let section = match n.view {
                         SlotView::Files => "files",
                         SlotView::Confluence => "confluence",
-                        SlotView::Ai => "ai",
                         _ => "jira",
                     };
                     let key = if n.view.is_jira() { SlotView::Jira } else { n.view };
@@ -4549,24 +4513,6 @@ return Some(true)
             if current == Some(SlotView::Confluence) && self.conf_key(&key) {
                 return true;
             }
-            if current == Some(SlotView::Ai) {
-                // `AIWindow.handleKey`: Esc stops a run, Ctrl/Cmd+Return runs,
-                // Cmd+L focuses the input.
-                use crate::views::ai::{route_ai_key, AIKeyAction, KeyInputLike};
-                let running = self.ai_surface(|a| a.model.is_running()).unwrap_or(false);
-                let k = KeyInputLike { key_code: key.key_code, cmd: key.cmd, ctrl: key.ctrl };
-                match route_ai_key(k, running) {
-                    AIKeyAction::Stop | AIKeyAction::Run => {
-                        self.ai_event(crate::views::ai_view::AIEvent::Run);
-                        return true;
-                    }
-                    AIKeyAction::FocusInput => {
-                        self.live_pane_focus("input");
-                        return true;
-                    }
-                    _ => {}
-                }
-            }
             let current = self.ivars().controller.current();
             let cfg = PopupConfig {
                 has_cycle_view_hook: current.is_some(),
@@ -4849,7 +4795,6 @@ return Some(true)
                 SlotView::Files => st.files.as_ref()?.view.as_ref()?.nav_panes(),
                 SlotView::Jira => st.jira.as_ref()?.1.nav_panes(),
                 SlotView::Confluence => st.confluence.as_ref()?.view.nav_panes(),
-                SlotView::Ai => st.ai.as_ref()?.view.nav_panes(),
                 _ => return None,
             };
             Some((st.window.clone(), panes))
@@ -5142,7 +5087,6 @@ return Some(true)
                 }
                 match v {
                     SlotView::Files => st.files = None,
-                    SlotView::Ai => st.ai = None,
                     SlotView::Confluence => st.confluence = None,
                     _ if v.is_jira() => st.jira = None,
                     _ => {}
@@ -5150,143 +5094,6 @@ return Some(true)
                 st.current = None;
             }
             self.present(v);
-        }
-
-        /// Run `f` on the AI state, then push a fresh snapshot.
-        fn ai_surface<R>(&self, f: impl FnOnce(&mut AIState) -> R) -> Option<R> {
-            let mut state = self.ivars().state.borrow_mut();
-            let a = state.as_mut().and_then(|st| st.ai.as_mut())?;
-            let r = f(a);
-            let snap = ai_snapshot(a);
-            a.view.apply(snap);
-            Some(r)
-        }
-
-        fn build_ai(&self, mtm: MainThreadMarker) -> AIState {
-            use crate::views::ai::{AIConfig, AIWindowModel};
-            let cfg = AIConfig::load();
-            let split = cfg.split();
-            let mut model = AIWindowModel::new(cfg);
-            if let Some(m) = defaults_string("aiViewMode") {
-                if let Some(pm) = model.modes().into_iter().find(|p| p.as_str() == m) {
-                    model.mode = pm;
-                }
-            }
-            let input = defaults_string("aiInput").unwrap_or_default();
-            model.input = input.clone();
-            let colors = crate::ui::theme::section_colors("ai");
-            let web = model.preview_view().unwrap_or_else(|| NSView::new(mtm));
-            let view = crate::views::ai_view::AIView::new(mtm, colors, web, split);
-            let mut a = AIState { model, view, was_running: false, set_input: Some(input), replace_input: None, preview_due: None };
-            a.model.render_answer();
-            ai_set_ready(&mut a);
-            let snap = ai_snapshot(&mut a);
-            a.view.apply(snap);
-            let weak = objc2::rc::Weak::from_retained(&self.retain());
-            a.view.set_on_event(Box::new(move |ev| {
-                if let Some(ui) = weak.load() {
-                    ui.ai_event(ev);
-                }
-            }));
-            a
-        }
-
-        fn ai_focus_input(&self) {
-            let st = self.ivars().state.borrow();
-            if let Some(st) = st.as_ref() {
-                if let Some(a) = st.ai.as_ref() {
-                    st.window.makeFirstResponder(Some(&a.view.input_view()));
-                }
-            }
-        }
-
-        fn ai_event(&self, ev: crate::views::ai_view::AIEvent) {
-            use crate::views::ai::AITone;
-            use crate::views::ai_view::AIEvent as E;
-            match ev {
-                E::InputChanged(text) => {
-                    self.ai_surface(|a| {
-                        defaults_set_string("aiInput", &text);
-                        a.model.input = text;
-                        if a.model.mode.target().is_some() {
-                            a.preview_due = Some(now_secs() + 0.6);
-                        }
-                    });
-                }
-                E::Mode(i) => {
-                    self.ai_surface(|a| {
-                        if let Some(m) = a.model.modes().get(i).copied() {
-                            a.model.set_mode(m);
-                            defaults_set_string("aiViewMode", m.as_str());
-                        }
-                    });
-                }
-                E::Run => {
-                    self.ai_surface(|a| {
-                        if a.model.is_running() {
-                            a.model.cancel_run();
-                        } else {
-                            let text = a.view.input_text();
-                            let _ = a.model.start_run(&text);
-                            a.model.render_answer();
-                        }
-                    });
-                }
-                E::Outlook => {
-                    let job = self.ai_surface(|a| {
-                        let text = a.view.input_text();
-                        if text.trim().is_empty() {
-                            a.model.set_status("Type or paste your markdown on the left first", AITone::Warning);
-                            return None;
-                        }
-                        a.model.set_status("Building the email\u{2026}", AITone::Dim);
-                        Some((a.model.config.mdgen_bin(), text))
-                    });
-                    let Some(Some((bin, text))) = job else { return };
-                    std::thread::spawn(move || {
-                        let path = ks_core::engines::polish::draft_path("email");
-                        let res = ks_core::engines::polish::open_in_outlook(&bin, &path, &text);
-                        on_ui(move |ui| {
-                            ui.ai_surface(|a| match res {
-                                Ok(note) => a.model.set_status(note, AITone::Success),
-                                Err(e) => a.model.set_status(format!("Open in Outlook failed: {e}"), AITone::Danger),
-                            });
-                        });
-                    });
-                }
-            }
-        }
-
-        /// Drain tick: advance the Polish run; re-render the Outlook preview after typing.
-        fn poll_ai(&self) {
-            let (running, due) = {
-                let state = self.ivars().state.borrow();
-                let Some(a) = state.as_ref().and_then(|st| st.ai.as_ref()) else { return };
-                (a.model.is_running() || a.was_running, a.preview_due.is_some_and(|t| now_secs() >= t))
-            };
-            if running {
-                self.ai_surface(|a| {
-                    a.model.poll_stream();
-                    let now_running = a.model.is_running();
-                    if a.was_running && !now_running && a.model.run.changed {
-                        // Polish replaces your text (one ⌘Z brings the draft back).
-                        let polished = a.model.run.answer.clone();
-                        defaults_set_string("aiInput", &polished);
-                        a.model.input = polished.clone();
-                        a.replace_input = Some(polished);
-                    }
-                    if a.was_running && !now_running {
-                        a.model.render_answer();
-                    }
-                    a.was_running = now_running;
-                });
-            }
-            if due {
-                self.ai_surface(|a| {
-                    a.preview_due = None;
-                    a.model.render_answer();
-                });
-            }
         }
 
         /// Run `f` on the Confluence state, then push a fresh snapshot.
@@ -7158,22 +6965,6 @@ return Some(true)
                     }
                 }));
             }
-            if v == SlotView::Ai {
-                use crate::views::ai_view::AIEvent;
-                let wk = || objc2::rc::Weak::from_retained(&self.retain());
-                let w = wk();
-                out.push(MenuEntry::item("Polish (grammar + markdown)", move || {
-                    if let Some(ui) = w.load() {
-                        ui.ai_event(AIEvent::Run);
-                    }
-                }));
-                let w = wk();
-                out.push(MenuEntry::item("Open in Outlook", move || {
-                    if let Some(ui) = w.load() {
-                        ui.ai_event(AIEvent::Outlook);
-                    }
-                }));
-            }
             if v == SlotView::Confluence {
                 let w1 = objc2::rc::Weak::from_retained(&self.retain());
                 out.push(MenuEntry::item("Confluence Setup…", move || {
@@ -8870,11 +8661,6 @@ return Some(true)
                                 }
                                 None => placeholder(mtm, v),
                             }
-                        } else if v == SlotView::Ai {
-                            let a = self.build_ai(mtm);
-                            let root: Retained<NSView> = Retained::into_super(Retained::into_super(a.view.clone()));
-                            st.ai = Some(a);
-                            root
                         } else if v == SlotView::Confluence {
                             let cs = self.build_confluence(mtm);
                             let root: Retained<NSView> = Retained::into_super(Retained::into_super(cs.view.clone()));
@@ -8943,7 +8729,6 @@ return Some(true)
                 let order: &[&str] = match v {
                     SlotView::Files => &["files-filter"],
                     SlotView::Confluence => &["search"],
-                    SlotView::Ai => &["input"],
                     v if v.is_jira() => &["search"],
                     _ => &[],
                 };
@@ -9100,7 +8885,6 @@ return Some(true)
                 files: None,
                 jira: None,
                 confluence: None,
-                ai: None,
                 prefix: popup::PrefixState::new(),
                 switcher: None,
                 shortcuts: None,
@@ -9119,7 +8903,6 @@ return Some(true)
         match v {
             SlotView::Files => "files",
             SlotView::Confluence => "confluence",
-            SlotView::Ai => "ai",
             _ => "jira",
         }
     }
@@ -9155,7 +8938,6 @@ return Some(true)
             SlotView::Files => named_image("NSFolder")
                 .unwrap_or_else(|| glyph_icon("folder.fill", "F", jira_accent, 32.0)),
             SlotView::Confluence => glyph_icon("book.pages", "C", jira_accent, 32.0),
-            SlotView::Ai => glyph_icon("sparkles", "✦", srgb(0.72, 0.56, 0.98), 32.0),
             _ => glyph_icon("ticket", "J", jira_accent, 32.0),
         }
     }
@@ -9172,45 +8954,6 @@ return Some(true)
 
     fn defaults_remove(key: &str) {
         crate::platform::remove_key(key);
-    }
-
-    /// `setReady()`.
-    fn ai_set_ready(a: &mut AIState) {
-        a.model.set_status("Ready \u{2014} Polish fixes grammar + markdown, Open in Outlook builds the email", crate::views::ai::AITone::Dim);
-    }
-
-    /// The AI view snapshot.
-    fn ai_snapshot(a: &mut AIState) -> crate::views::ai_view::AISnapshot {
-        use crate::views::ai_view::AISnapshot;
-        let m = &a.model;
-        let running = m.is_running();
-        let modes = m.modes();
-        let output = if m.mode.target().is_some() {
-            None
-        } else if running {
-            Some(vec![(0, m.run.reply.clone())])
-        } else if m.run.answer.is_empty() {
-            Some(Vec::new())
-        } else {
-            Some(crate::views::ai::diff_ops(&m.run.answer_input, &m.run.answer))
-        };
-        AISnapshot {
-            mode: modes.iter().position(|x| *x == m.mode).unwrap_or(0),
-            modes: modes.iter().map(|x| x.title()).collect(),
-            placeholder: "Type or paste your email in markdown \u{2014} Polish (Ctrl+Enter) fixes it, Open in Outlook sends it to a draft".into(),
-            output,
-            running,
-            status: m.status.clone(),
-            tone: match m.status_tone {
-                crate::views::ai::AITone::Dim => 0,
-                crate::views::ai::AITone::Success => 1,
-                crate::views::ai::AITone::Warning => 2,
-                crate::views::ai::AITone::Danger => 3,
-            },
-            hint: "agent: herdr prefix+a \u{2192} email".into(),
-            set_input: a.set_input.take(),
-            replace_input: a.replace_input.take(),
-        }
     }
 
     /// `vMeta` — a file's mtime as "HH:mm" today, else "MMM d".
@@ -9584,11 +9327,11 @@ mod tests {
     #[test]
     fn open_updates_view_and_member_shown() {
         let c = controller();
-        c.open(SlotView::Ai);
+        c.open(SlotView::Confluence);
         let s = c.state_json();
-        assert_eq!(s["view"], json!("ai"));
+        assert_eq!(s["view"], json!("confluence"));
         assert_eq!(s["visible"], json!(true));
-        assert_eq!(s["views"]["ai"]["shown"], json!(true));
+        assert_eq!(s["views"]["confluence"]["shown"], json!(true));
     }
 
     #[test]
@@ -9619,10 +9362,10 @@ mod tests {
     fn cycle_and_cycle_back_fall_back_to_files() {
         // With no header views registered, both cycle verbs land on Files.
         let c = controller();
-        c.open(SlotView::Ai);
+        c.open(SlotView::Confluence);
         assert_eq!(c.do_action("cycle-back"), None);
         assert_eq!(c.current(), Some(SlotView::Files));
-        c.open(SlotView::Ai);
+        c.open(SlotView::Confluence);
         assert_eq!(c.do_action("cycle"), None);
         assert_eq!(c.current(), Some(SlotView::Files));
     }
@@ -9630,8 +9373,8 @@ mod tests {
     #[test]
     fn dispatch_open_view_and_error() {
         let c = controller();
-        assert_eq!(c.do_action("open:ai"), None);
-        assert_eq!(c.current(), Some(SlotView::Ai));
+        assert_eq!(c.do_action("open:confluence"), None);
+        assert_eq!(c.current(), Some(SlotView::Confluence));
         assert_eq!(c.do_action("open:notes").unwrap()["error"], json!("unknown view"));
         let err = c.do_action("open:bogus").unwrap();
         assert_eq!(err["error"], json!("unknown view"));
@@ -9670,10 +9413,10 @@ mod tests {
         assert_eq!(c.state_json()["headerStyle"], json!("aurora"));
         assert_eq!(c.do_action("header-style:bogus").unwrap()["error"], json!("unknown header style"));
 
-        assert_eq!(c.do_action("esc-hides:ai:on"), None);
-        assert_eq!(c.state_json()["escHides"]["ai"], json!(true));
-        assert_eq!(c.do_action("esc-hides:ai:off"), None);
-        assert_eq!(c.state_json()["escHides"]["ai"], json!(false));
+        assert_eq!(c.do_action("esc-hides:confluence:on"), None);
+        assert_eq!(c.state_json()["escHides"]["confluence"], json!(true));
+        assert_eq!(c.do_action("esc-hides:confluence:off"), None);
+        assert_eq!(c.state_json()["escHides"]["confluence"], json!(false));
     }
 
     #[test]
@@ -9850,12 +9593,12 @@ mod tests {
     #[test]
     fn toggle_command_maps_modes() {
         let c = controller();
-        c.toggle_command("ai");
-        assert_eq!(c.current(), Some(SlotView::Ai));
-        c.toggle_command("ai");
+        c.toggle_command("confluence");
+        assert_eq!(c.current(), Some(SlotView::Confluence));
+        c.toggle_command("confluence");
         assert_eq!(c.current(), None);
         c.toggle_command("window");
-        assert_eq!(c.current(), Some(SlotView::Ai));
+        assert_eq!(c.current(), Some(SlotView::Confluence));
         c.toggle_command("jira");
         assert_eq!(c.current(), Some(SlotView::Jira));
     }
@@ -9883,12 +9626,12 @@ mod tests {
         // `SharedWindow.hideOrFocus`: a shown view the user is not in comes
         // forward instead of hiding.
         let c = controller();
-        c.open(SlotView::Ai);
+        c.open(SlotView::Confluence);
         let mut inner = c.inner.lock().unwrap();
         inner.toggle(false);
-        assert_eq!(inner.current, Some(SlotView::Ai));
-        inner.hotkey(SlotView::Ai, false);
-        assert_eq!(inner.current, Some(SlotView::Ai));
+        assert_eq!(inner.current, Some(SlotView::Confluence));
+        inner.hotkey(SlotView::Confluence, false);
+        assert_eq!(inner.current, Some(SlotView::Confluence));
         inner.toggle(true);
         assert_eq!(inner.current, None);
     }
@@ -9918,20 +9661,20 @@ mod tests {
     #[test]
     fn live_focus_overrides_present_time_mirrors() {
         let c = controller();
-        c.open(SlotView::Ai);
-        c.set_member(SlotView::Ai, true, true, None);
-        c.set_member_wid(SlotView::Ai, 7);
+        c.open(SlotView::Confluence);
+        c.set_member(SlotView::Confluence, true, true, None);
+        c.set_member_wid(SlotView::Confluence, 7);
         c.set_member(SlotView::Files, false, true, None);
         let mut inner = c.inner.lock().unwrap();
         // another app is frontmost: nothing of ours is key
         inner.apply_live_focus(&LiveFocus { active: false, frontmost: 1, ..Default::default() });
         assert!(!inner.active);
         assert_eq!(inner.frontmost_pid, 1);
-        assert!(!inner.members[&SlotView::Ai].key);
+        assert!(!inner.members[&SlotView::Confluence].key);
         assert!(!inner.members[&SlotView::Files].key);
         // the host window is key: only the current view reports key
         inner.apply_live_focus(&LiveFocus { active: true, key_wid: 7, ..Default::default() });
-        assert!(inner.members[&SlotView::Ai].key);
+        assert!(inner.members[&SlotView::Confluence].key);
         assert!(!inner.members[&SlotView::Files].key);
     }
 
@@ -10060,11 +9803,11 @@ mod tests {
         let c = controller();
         let q: UiQueue = Arc::new(Mutex::new(Vec::new()));
         c.install_ui(q.clone());
-        c.open(SlotView::Ai);
+        c.open(SlotView::Confluence);
         c.hide("test");
         assert_eq!(
             q.lock().unwrap().as_slice(),
-            &[UiCommand::Present(SlotView::Ai), UiCommand::Hide]
+            &[UiCommand::Present(SlotView::Confluence), UiCommand::Hide]
         );
     }
 
@@ -10096,8 +9839,8 @@ enabled = true
         let ids: Vec<i64> = c.registry().nav_icons().iter().map(|n| n.id).collect();
         assert_eq!(
             ids,
-            vec![64, 61, 65, 66],
-            "files / jira / confluence / ai (Swift navIcons)"
+            vec![64, 61, 65],
+            "files / jira / confluence (Swift navIcons)"
         );
 
         assert!(c.screenshot_controller().is_some(), "screenshot handle held");
@@ -10332,21 +10075,21 @@ enabled = true
     #[test]
     fn back_returns_to_previous_view() {
         let c = controller();
-        assert_eq!(c.do_action("open:ai"), None);
+        assert_eq!(c.do_action("open:confluence"), None);
         assert_eq!(c.do_action("open:files"), None);
         assert_eq!(c.current(), Some(SlotView::Files));
         assert_eq!(c.do_action("back"), None);
-        assert_eq!(c.current(), Some(SlotView::Ai));
+        assert_eq!(c.current(), Some(SlotView::Confluence));
     }
 
     #[test]
     fn back_twice_walks_the_history_stack() {
         let c = controller();
-        for v in ["open:jira", "open:ai", "open:files"] {
+        for v in ["open:jira", "open:confluence", "open:files"] {
             assert_eq!(c.do_action(v), None);
         }
         assert_eq!(c.do_action("back"), None);
-        assert_eq!(c.current(), Some(SlotView::Ai));
+        assert_eq!(c.current(), Some(SlotView::Confluence));
         assert_eq!(c.do_action("back"), None);
         assert_eq!(c.current(), Some(SlotView::Jira));
     }
@@ -10376,8 +10119,8 @@ enabled = true
         assert_eq!(c.state_json()["visible"], json!(true));
 
         // `show:<view>` opens the named view; unknown views error.
-        assert_eq!(c.do_action("show:ai"), None);
-        assert_eq!(c.current(), Some(SlotView::Ai));
+        assert_eq!(c.do_action("show:confluence"), None);
+        assert_eq!(c.current(), Some(SlotView::Confluence));
         let err = c.do_action("show:bogus").unwrap();
         assert_eq!(err["error"], json!("unknown view"));
     }
@@ -10425,10 +10168,10 @@ enabled = true
     #[test]
     fn cycle_walks_the_header_views_both_ways() {
         use SlotView::*;
-        let views = [Files, Jira, Confluence, Ai];
+        let views = [Files, Jira, Confluence];
         assert_eq!(cycle_target(&views, Some(Files), 1), Some(Jira));
-        assert_eq!(cycle_target(&views, Some(Ai), 1), Some(Files), "wraps forward");
-        assert_eq!(cycle_target(&views, Some(Files), -1), Some(Ai), "wraps back");
+        assert_eq!(cycle_target(&views, Some(Confluence), 1), Some(Files), "wraps forward");
+        assert_eq!(cycle_target(&views, Some(Files), -1), Some(Confluence), "wraps back");
         assert_eq!(cycle_target(&views, Some(Detail), 1), Some(Confluence), "a Jira sub view is Jira");
         assert_eq!(cycle_target(&views, Some(Releases), -1), Some(Files), "a Jira sub view counts as Jira");
         assert_eq!(cycle_target(&views, None, 1), Some(Files));
@@ -10439,19 +10182,18 @@ enabled = true
             (Files, "Files".into(), None),
             (Jira, "Jira".into(), None),
             (Confluence, "Confluence".into(), None),
-            (Ai, "AI".into(), None),
         ]);
         c.open(Files);
         let mut seen = vec![];
-        for _ in 0..4 {
+        for _ in 0..3 {
             assert_eq!(c.do_action("cycle"), None);
             seen.push(c.current().unwrap());
         }
-        assert_eq!(seen, [Jira, Confluence, Ai, Files]);
-        assert_eq!(c.do_action("cycle-back"), None);
-        assert_eq!(c.current(), Some(Ai));
+        assert_eq!(seen, [Jira, Confluence, Files]);
         assert_eq!(c.do_action("cycle-back"), None);
         assert_eq!(c.current(), Some(Confluence));
+        assert_eq!(c.do_action("cycle-back"), None);
+        assert_eq!(c.current(), Some(Jira));
     }
 
     #[test]
@@ -10469,11 +10211,11 @@ enabled = true
     #[test]
     fn esc_hide_count_reads_sections_and_app_default() {
         let c = controller();
-        assert_eq!(c.esc_hide_count(SlotView::Ai), 0, "app default esc-close");
-        c.set_esc_hides(SlotView::Ai, true);
-        assert_eq!(c.esc_hide_count(SlotView::Ai), 1);
-        c.set_esc_hides(SlotView::Ai, false);
-        assert_eq!(c.esc_hide_count(SlotView::Ai), 0);
+        assert_eq!(c.esc_hide_count(SlotView::Confluence), 0, "app default esc-close");
+        c.set_esc_hides(SlotView::Confluence, true);
+        assert_eq!(c.esc_hide_count(SlotView::Confluence), 1);
+        c.set_esc_hides(SlotView::Confluence, false);
+        assert_eq!(c.esc_hide_count(SlotView::Confluence), 0);
     }
 
     #[test]
@@ -10532,7 +10274,7 @@ enabled = true
         // `pane:*` needs a shown view (Swift guards `slot.current`).
         let err = c.do_action("pane:focus:editor").unwrap();
         assert_eq!(err["error"], json!("no view shown"));
-        c.open(SlotView::Ai);
+        c.open(SlotView::Confluence);
         c.set_panes(vec![
             PaneSpec { id: "sidebar".into(), rect: RectI::new(0.0, 0.0, 200.0, 600.0) },
             PaneSpec { id: "editor".into(), rect: RectI::new(200.0, 0.0, 700.0, 600.0) },

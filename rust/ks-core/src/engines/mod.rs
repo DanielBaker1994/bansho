@@ -3,7 +3,6 @@ pub mod file_ops;
 pub mod image_files;
 pub mod list_filter;
 pub mod pane_shot;
-pub mod polish;
 pub mod path_shelf;
 pub mod recent_files;
 pub mod screenshot_annotations;

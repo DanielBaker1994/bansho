@@ -14,8 +14,7 @@ pub mod nav {
     pub const BACK: i64 = 63;
     pub const FILES: i64 = 64;
     pub const CONFLUENCE: i64 = 65;
-    pub const AI: i64 = 66;
-    pub const ALL: [i64; 6] = [JIRA, HOME, BACK, FILES, CONFLUENCE, AI];
+    pub const ALL: [i64; 5] = [JIRA, HOME, BACK, FILES, CONFLUENCE];
 
     pub fn is_nav_id(id: i64) -> bool {
         ALL.contains(&id)
@@ -32,7 +31,6 @@ pub enum SlotView {
     Config,
     Output,
     Confluence,
-    Ai,
 }
 
 impl SlotView {
@@ -45,7 +43,6 @@ impl SlotView {
             SlotView::Config => "config",
             SlotView::Output => "output",
             SlotView::Confluence => "confluence",
-            SlotView::Ai => "ai",
         }
     }
 
@@ -58,7 +55,6 @@ impl SlotView {
             "config" => SlotView::Config,
             "output" => SlotView::Output,
             "confluence" => SlotView::Confluence,
-            "ai" => SlotView::Ai,
             _ => return None,
         })
     }
@@ -82,7 +78,6 @@ impl SlotView {
         match self {
             SlotView::Files => nav::FILES,
             SlotView::Confluence => nav::CONFLUENCE,
-            SlotView::Ai => nav::AI,
             v if v.is_jira() => nav::JIRA,
             _ => nav::FILES,
         }
@@ -94,7 +89,6 @@ impl SlotView {
             SlotView::Files => "files-icon",
             SlotView::Jira => "jira-icon",
             SlotView::Confluence => "confluence-icon",
-            SlotView::Ai => "ai-icon",
             _ => return None,
         })
     }
@@ -103,7 +97,6 @@ impl SlotView {
         match self {
             SlotView::Files => "Files",
             SlotView::Confluence => "Confluence",
-            SlotView::Ai => "AI",
             v if v.is_jira() => "Jira",
             _ => "Output",
         }
@@ -224,7 +217,6 @@ mod tests {
         assert_eq!(SlotView::Jira.nav_id(), 61);
         assert_eq!(SlotView::Files.nav_id(), 64);
         assert_eq!(SlotView::Confluence.nav_id(), 65);
-        assert_eq!(SlotView::Ai.nav_id(), 66);
         assert_eq!(SlotView::Detail.nav_id(), 61);
         assert_eq!(SlotView::Releases.nav_id(), 61);
         assert_eq!(SlotView::Config.nav_id(), 61);
@@ -259,7 +251,6 @@ mod tests {
             SlotView::Config,
             SlotView::Output,
             SlotView::Confluence,
-            SlotView::Ai,
         ] {
             assert_eq!(SlotView::from_raw(v.raw()), Some(v));
         }
@@ -273,7 +264,6 @@ mod tests {
         assert_eq!(SlotView::Files.icon_key(), Some("files-icon"));
         assert_eq!(SlotView::Jira.icon_key(), Some("jira-icon"));
         assert_eq!(SlotView::Confluence.icon_key(), Some("confluence-icon"));
-        assert_eq!(SlotView::Ai.icon_key(), Some("ai-icon"));
         assert_eq!(SlotView::Detail.icon_key(), None);
     }
 
@@ -282,12 +272,11 @@ mod tests {
         let mut r = Registry::new();
         r.set_nav(vec![
             (SlotView::Files, "Files".into(), None),
-            (SlotView::Ai, "AI".into(), Some("ai.png".into())),
+            (SlotView::Confluence, "Confluence".into(), Some("c.png".into())),
             (SlotView::Jira, "Jira".into(), None),
         ]);
         assert_eq!(r.nav_icons().len(), 3);
         assert_eq!(r.nav_on_id_for(SlotView::Detail), Some(61));
-        assert_eq!(r.nav_on_id_for(SlotView::Ai), Some(66));
     }
 
     #[test]
