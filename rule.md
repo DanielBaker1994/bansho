@@ -6,7 +6,7 @@ handling must honor these.
 ## 1. Obvious edit shortcuts always work in every text input
 
 Copy / Paste / Cut / Select All / Undo must work in **every** editable text
-field: the search/filter bars, tool panels, and
+field: the search/filter bars and
 **every sheet prompt** (Rename…, path prompts).
 
 - `Cmd+C` / `Cmd+V` / `Cmd+X` / `Cmd+A` / `Cmd+Z` — native macOS.
@@ -22,10 +22,8 @@ field: the search/filter bars, tool panels, and
 
 ## 2. Right-click menus must offer obvious actions
 
-File browsers must have right-click menus with the
-actions users expect: copy the file, copy the absolute path, and reveal it in
-the app's own Files view (`Reveal in Files`). (The notes app was removed;
-markdown editing lives in nvim — `~/.dotfiles/nvim`.)
+Lists must have right-click menus with the actions users expect (Jira: open, copy the key /
+link). The Files view and "Reveal in Files" were removed with the Files view (2026-12).
 
 ## 3. Config over code
 
@@ -61,26 +59,14 @@ filters, `JiraMultiPicker`, the search pickers, …):
   Esc handler takes precedence (the "transient Esc" the key router consults
   before the window's own Esc handling); clear it when the overlay closes.
 
-## 6. One feature, every surface: quick agent and main app stay in step
+## 6. One feature, every surface
 
-A feature that exists in more than one place must work the same in all of
-them. The usual pairs:
+A feature that exists in more than one place (a Jira action reachable from the list, the
+detail view and the socket verbs) must work the same in all of them.
+(The quick agent half of this rule went with the quick agent, 2026-12: Hyper+S / Hyper+X
+live in Lens now, and Lens has its own UI Parity Rule in `~/p6-lens/CLAUDE.md`.)
 
-- the **quick agent** (Hyper+S palette, Hyper+X screenshot, Find Recent
-  Files — `ks-core/src/app/quick.rs`) and the **main app** (the shared
-  window: Files view, Recents, tool panels — `ws-rs/src/app/host.rs`);
-- the different ways into one tool (e.g. the screenshot editor from the
-  Hyper+X Recents merge *and* from right-click ▸ "Merge N Photos…" in Find
-  Recent Files *and* in the Files view).
-
-How:
-
-- Build the feature once, in `ks-core`, at the point every entry path
-  shares (e.g. `ScreenshotController::open_merged_in_editor`, the shared
-  `editor_menu_entry`), never in one caller. If only the host can do part
-  of it, add a slot to `app/hooks.rs` and give both processes an
-  implementation.
-- Before calling a change done, grep for every caller / entry point and say
-  in the summary which surfaces get it. A surface that cannot have it (e.g.
-  the quick agent has no rename / trash) is named, with the reason.
+- Build the feature once, in `ks-core`, at the point every entry path shares; never in one caller.
+- Before calling a change done, grep for every caller / entry point and say in the summary
+  which surfaces get it. A surface that cannot have it is named, with the reason.
 - A test or the socket state should prove the shared path, not one caller.
