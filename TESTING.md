@@ -3,8 +3,8 @@
 **Audience:** the orchestrator, an agent that plans a test run, dispatches cheap DeepSeek workers,
 triages what they report and writes the result. Paste the **VERBATIM** blocks into briefs unchanged.
 
-**Goal:** find real bugs in bansho's features (Files, Jira, Confluence, AI, palette tools,
-screenshot, keys) at low token cost. Hardening the MCP bridge or the socket is **not** the goal (waves
+**Goal:** find real bugs in bansho's features (Jira, Confluence; the Files, AI, palette and screenshot features left in Phase 6, 2026-12;
+keys) at low token cost. Hardening the MCP bridge or the socket is **not** the goal (waves
 1–3 found almost no app bugs there). Swift parity is not a goal. The Notes, Compare and terminal views
 are gone; flows in `Tests/app_flows.json` that still mention them are stale (see §6).
 

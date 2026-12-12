@@ -492,7 +492,7 @@ x = 1
             return;
         }
         let e = parse_entries(&text);
-        for v in ["all", "files", "jira", "confluence", "ai", "paths", "screenshot", "palette", "sidebar"] {
+        for v in ["all", "jira", "confluence", "sidebar"] {
             assert!(!e.iter().any(|x| x.view == "notes"), "the notes view is gone");
             assert!(!e.iter().any(|x| x.view.starts_with("compare")), "the compare view is gone");
             assert!(e.iter().any(|x| x.view == v), "no [shortcuts] rows for {v}");

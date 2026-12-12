@@ -1,7 +1,5 @@
 #!/bin/bash
-# /bin/bash, not `env bash`: every Hyper+S / Hyper+X press starts this script,
-# and Homebrew's bash 5 takes ~7 ms to start against ~2.6 ms (bash 3.2 is
-# enough here). One subshell, no `dirname`: forks are the press's cost.
+# /bin/bash, not `env bash`: bash 3.2 is enough here.
 set -uo pipefail
 case "${BASH_SOURCE[0]}" in */*) _here="${BASH_SOURCE[0]%/*}" ;; *) _here=. ;; esac
 ROOT="$(cd -P "$_here/.." && pwd -P)"
@@ -41,38 +39,10 @@ build() {
     exit 1
 }
 
-# Hyper+S (palette) and Hyper+X (screenshot) belong to the QUICK AGENT
-# (`bansho quick`, its own socket $TMPDIR/ks-quick.sock): a small
-# resident process of the same signed bundle that works with the main app not
-# running. On a running agent a press is one socket write. With no agent
-# answering, start it through LaunchServices (TCC) with the press as its first
-# action — no lock (the agent's own lock makes a second `open -n` hand its
-# action over and exit). The main app is not involved.
-if [ "${WS_BUILD_ONLY:-}" != "1" ]; then
-    case "$MODE" in
-    "")
-        "$BIN" quick-toggle >/dev/null 2>&1 && exit 0
-        start=show ;;
-    screenshot)
-        "$BIN" quick-screenshot "${@:2}" >/dev/null 2>&1 && exit 0
-        start=screenshot ;;
-    *) start="" ;;
-    esac
-    if [ -n "$start" ]; then
-        [ -x "$BIN" ] || build
-        LOG "quick agent not answering -> starting it ($start)"
-        open -n -g "$APP" --args quick "$start" >/dev/null 2>&1 || LOG "LaunchServices launch FAILED — TCC grants will be broken"
-        exit 0
-    fi
-fi
-
-# Stop stray MAIN-app processes but spare the quick agent (argv `quick`),
-# which must outlive the main app being restarted.
+# Stop stray MAIN-app processes.
 kill_main() {
-    local p cmd
+    local p
     for p in $(pgrep -f "$APP/Contents/MacOS" 2>/dev/null); do
-        cmd=$(ps -o command= -p "$p" 2>/dev/null)
-        case "$cmd" in *"MacOS/$APP_NAME quick"*) continue ;; esac
         kill "$p" 2>/dev/null
     done
     return 0
@@ -101,35 +71,22 @@ if [ "${WS_BUILD_ONLY:-}" = "1" ]; then
     exit 0
 fi
 
-# `bansho.sh quick [show|screenshot]`: just (re)start the quick agent.
-case "$MODE" in quick)
-    if ! "$BIN" quick-state >/dev/null 2>&1; then
-        build
-        open -n -g "$APP" --args quick "${2:-}" >/dev/null 2>&1 || LOG "LaunchServices launch FAILED"
-    fi
-    exit 0
-esac
-
-case "$MODE" in open|window|jira|files|confluence|ai)
+case "$MODE" in open|window|jira|confluence)
     LOG "== invoke MODE=$MODE =="
     # ping the running daemon; launch a command-first daemon if there is none
     if WS_PING_ONLY=1 "$BIN" "$MODE" >/dev/null 2>&1; then
         LOG "daemon ping: delivered"
     else
         build
-        # LaunchServices launch: macOS then attributes microphone/speech TCC
-        # to the APP BUNDLE. A nohup child of the hotkey tool's shell inherits that
-        # shell as its responsible process, so the bundle's mic grant never
-        # applies and voice stays dead for the whole session.
+        # LaunchServices launch: macOS attributes TCC grants to the APP BUNDLE.
         LOG "daemon ping: FAILED -> launching fresh daemon via LaunchServices ($MODE)"
-        # drop any zombie/stale daemon (a pre-fix daemon keeps its broken
-        # attribution and would answer future pings forever); the quick
-        # agent is spared
+        # drop any zombie/stale daemon (it keeps its broken attribution and
+        # would answer future pings forever)
         kill_main
-        # cold start: "window" opens the first view, files —
-        # the CLI client (rust/ws-rs/src/app/cli.rs) maps it
+        # cold start: "window" opens the first view; the CLI client
+        # (rust/ks-core/src/app/cli.rs) maps it
         if ! open -n -g "$APP" --args "$MODE" >/dev/null 2>&1; then
-            LOG "LaunchServices launch FAILED — voice permissions will be broken"
+            LOG "LaunchServices launch FAILED — TCC grants will be broken"
         fi
     fi
     exit 0

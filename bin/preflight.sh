@@ -137,23 +137,6 @@ else
         "Jira, Confluence and the notification counts need python3: run  xcode-select --install  (or  brew install python)." "term:xcode-select --install"
 fi
 
-SHOT_ON="$(conf_value screenshot enabled)"
-if [ "$SHOT_ON" != false ]; then
-    SOCK_NAME="$(conf_value app notes-socket)"; SOCK_NAME="${SOCK_NAME:-ws-notes.sock}"
-    SOCK="${TMPDIR:-/tmp/}"; SOCK="${SOCK%/}/$SOCK_NAME"
-    SHOT_PERM=""
-    [ -S "$SOCK" ] && SHOT_PERM="$(echo screenshot-permission | nc -U -w 2 "$SOCK" 2>/dev/null | head -1)"
-    SHOT_PANE="url:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
-    case "$SHOT_PERM" in
-        granted) add screen-recording features warn 1 "Screen Recording permission" "granted (/screenshot)" ;;
-        denied)  add screen-recording features warn 0 "Screen Recording permission" "not granted" \
-                     "/screenshot (Hyper+X) needs it: System Settings ▸ Privacy & Security ▸ Screen & System Audio Recording ▸ turn on bansho." \
-                     "$SHOT_PANE" ;;
-        *)       add screen-recording features warn 0 "Screen Recording permission" "unknown (the app is not running)" \
-                     "Start the app, then check again. /screenshot (Hyper+X) needs Screen Recording." "$SHOT_PANE" ;;
-    esac
-fi
-
 if command -v brew >/dev/null 2>&1; then
     add brew stack warn 1 "Homebrew" "$(command -v brew)"
 else

@@ -1524,15 +1524,8 @@ pub fn run_jira_poll(args: &[&str], stdin: Option<&[u8]>) -> Result<Value, Strin
 // View model — sections, tabs and rendition rows (AppKit-free)
 // ===========================================================================
 
-/// Register the Jira palette entry (only while enabled, mirroring `[jira-config]`).
-pub fn register(registry: &mut Registry, enabled: bool) {
-    if enabled {
-        registry.add_palette(crate::app::registry::PaletteCommand::new(
-            "jira-config",
-            "Jira Config",
-            "views",
-        ));
-    }
+/// Register the Jira Config `do:` hooks.
+pub fn register(registry: &mut Registry) {
     // `do:jira-config:job:<name>` / `do:jira-config:state` — the Config
     // surface's per-job selection, verifiable headless.
     crate::views::jira_config::register(registry);
@@ -1545,21 +1538,13 @@ mod tests {
 
     #[test]
     fn register_wires_the_per_job_config_hooks() {
-        // The `do:jira-config:*` hooks register whether or not the palette
-        // entry does.
         let mut r = Registry::new();
-        register(&mut r, false);
+        register(&mut r);
         assert_eq!(
             r.dispatch_test_do("jira-config:job:issues"),
             Some(json!({"job": "issues"}))
         );
         assert!(r.dispatch_test_do("jira-config:state").unwrap().get("job").is_some());
-        assert!(r.palette_commands().iter().all(|c| c.id != "jira-config"));
-        // Enabled: the palette row joins the same hooks.
-        let mut r2 = Registry::new();
-        register(&mut r2, true);
-        assert!(r2.palette_commands().iter().any(|c| c.id == "jira-config"));
-        assert!(r2.dispatch_test_do("jira-config:state").is_some());
     }
 
     fn col() -> ListColumn {

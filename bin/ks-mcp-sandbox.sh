@@ -90,7 +90,7 @@ cmd_start() {
     # Live-safe build: raw cargo into .build/rust-target (never `make`).
     if [ "${KS_MCP_SANDBOX_NO_BUILD:-}" != "1" ]; then
         ( cd "$ROOT/rust" && CARGO_TARGET_DIR="$ROOT/.build/rust-target" \
-            cargo build --release -p ws-rs -p ws-helpers )
+            cargo build --release -p ws-rs )
     fi
     # --gui launches $APP (checked below); only headless runs the cargo binary.
     if [ "$gui" != 1 ]; then

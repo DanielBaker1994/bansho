@@ -7,7 +7,7 @@ module reads which file/field) and an optional runtime trace
 (``WS_JSON_TRACE=1``).
 
 The registry (``_HOMES``) is static and explicit; the logical name is the
-repo-relative path minus ``.json`` - ``load("pylib/shelf")``. The root is
+repo-relative path minus ``.json`` - ``load("pylib/paths")``. The root is
 the directory beside/above pylib (repo checkout, the app bundle's
 ``Contents/Resources``, or the app home - all share that layout);
 ``WS_JSON_ROOT`` overrides it per call for tests/throwaway installs.
@@ -39,13 +39,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # without importing any consumer.
 _HOMES = {
     "pylib/paths": "pylib/paths.json",
-    "pylib/shelf": "pylib/shelf.json",
     "jira/defaults": "jira/defaults.json",
     "confluence/defaults": "confluence/defaults.json",
-    "notify/defaults": "notify/defaults.json",
-    "settings_hub/data/tables": "settings_hub/data/tables.json",
-    "settings_hub/data/hub_defaults": "settings_hub/data/hub_defaults.json",
-    "settings_hub/data/nvim_lua": "settings_hub/data/nvim_lua.json",
 }
 
 # one RLock guards _CACHE/_LEDGER/_LAST_ERROR/_WARNINGS and the parse; a

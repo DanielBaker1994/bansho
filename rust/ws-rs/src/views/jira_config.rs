@@ -1880,7 +1880,6 @@ tickets-label = \"Nope\"
 
 [jira-config]
 enabled = true
-in-palette = true
 tickets-label = \"Tickets\"
 config-label = \"Config\"
 enable-label = \"Turn On\"

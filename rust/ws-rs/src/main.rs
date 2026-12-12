@@ -65,7 +65,6 @@ fn main() {
             let _lock: DaemonLock = lock;
             run_daemon(paths.notes_socket_path(), mode, headless);
         }
-        app::cli::Outcome::Quick { action, lock } => run_quick(&paths, action, lock),
     }
 }
 
@@ -192,12 +191,6 @@ fn run_daemon(sock: String, mode: Option<String>, headless: bool) {
     }
 }
 
-/// `bansho quick`: the small resident agent that owns Hyper+S / Hyper+X
-/// (see `app::quick`). Needs AppKit; elsewhere it is not available.
-fn run_quick(paths: &Paths, action: app::quick::StartAction, lock: DaemonLock) {
-    #[cfg(target_os = "macos")]
-    app::quick::run(paths, action, lock);
-}
 
 /// Install the menu-bar status item from the ported menu spec. The handle is
 /// leaked on purpose: the status item lives as long as the process.
@@ -233,18 +226,11 @@ fn status_menu_action(controller: &Arc<SwitcherController>, action: app::menu::M
                 platform::open_path(&p);
             }
         }
-        MenuAction::Permissions => {
-            let _ = controller.do_action("tool:permissions");
+        MenuAction::HealthChecks => {
+            let _ = controller.do_action("tool:health-checks");
         }
         MenuAction::ResetWindowSize => {
             let _ = controller.do_action("reset-size");
-        }
-        MenuAction::Settings => {
-            let assets = app::paths::Paths::from_env().asset_dir().to_string();
-            let bin = format!("{assets}/bin/ws-settings");
-            if let Err(e) = std::process::Command::new(&bin).arg("open").spawn() {
-                controller.log(&format!("settings: couldn't start {bin}: {e}"));
-            }
         }
         MenuAction::SetHeaderStyle(style) => {
             let _ = controller.do_action(&format!("header-style:{}", style.raw_value()));
@@ -338,7 +324,7 @@ fn config_check(argv: &[String]) -> i32 {
 
 fn print_usage() {
     println!("bansho (rust) — port scaffold");
-    println!("usage: bansho [headless|quick|window|files|jira|confluence|ai|terminal|ping|");
+    println!("usage: bansho [headless|window|files|jira|confluence|ai|terminal|ping|");
     println!("                     config-check SECTION KEY VALUE | config-check --file PATH | config-schema]");
 }
 

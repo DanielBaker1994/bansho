@@ -10,14 +10,9 @@ pub use clipboard::*;
 pub mod screens;
 pub use screens::*;
 
-pub mod capture;
-#[allow(unused_imports)] // the seam has no caller yet (W6-C lands the API only).
-pub use capture::*;
-
 pub mod settings;
 pub use settings::*;
 
-pub mod permissions;
 
 pub mod dispatch;
 pub use dispatch::*;
@@ -26,7 +21,6 @@ pub mod ipc;
 #[allow(unused_imports)] // pipe_name's only external use is via the `ipc` module path.
 pub use ipc::*;
 
-pub mod global_hotkey;
 
 pub mod lock;
 #[allow(unused_imports)] // Windows-only: the `DaemonLock` re-export has no Unix caller.

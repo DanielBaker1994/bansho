@@ -183,17 +183,11 @@ pub struct AppSettings {
     /// `[app] shared-screen-fraction`: the default size as a share of the
     /// screen's visible area when no `shared-width`/`shared-height` is set.
     pub shared_screen_fraction: f64,
-    pub palette_first: Vec<String>,
-    /// `[app] palette`: the Hyper+S palette lists exactly these command ids,
-    /// in this order. Empty = every `in-palette` command.
-    pub palette: Vec<String>,
     pub shell: String,
     pub terminal_font: String,
     pub jira_icon_name: String,
     pub confluence_icon_name: String,
-    pub ai_icon_name: String,
     pub app_icon_name: String,
-    pub files_icon_name: String,
     pub notes_socket_name: String,
     pub switcher_window_name: String,
     pub hide_on_focus_loss: bool,
@@ -220,20 +214,11 @@ impl Default for AppSettings {
             shared_min_width: 900.0,
             shared_min_height: 560.0,
             shared_screen_fraction: 0.85,
-            palette_first: vec![
-                "paths".to_string(),
-                "filefast".to_string(),
-                "text-table".to_string(),
-                "prettyprint".to_string(),
-            ],
-            palette: Vec::new(),
             shell: "/opt/homebrew/bin/bash".to_string(),
             terminal_font: "Hack Nerd Font".to_string(),
             jira_icon_name: "jira_icon.png".to_string(),
             confluence_icon_name: "confluence_icon.png".to_string(),
-            ai_icon_name: String::new(),
             app_icon_name: "app_icon.png".to_string(),
-            files_icon_name: String::new(),
             notes_socket_name: "ws-notes.sock".to_string(),
             switcher_window_name: "bansho".to_string(),
             hide_on_focus_loss: true,
@@ -288,16 +273,10 @@ pub fn parse_app_config(settings: &mut AppSettings, vars: &HashMap<String, Strin
             settings.confluence_icon_name = v;
         }
     }
-    if let Some(v) = strv("ai-icon") {
-        settings.ai_icon_name = v;
-    }
     if let Some(v) = strv("app-icon") {
         if !v.is_empty() {
             settings.app_icon_name = v;
         }
-    }
-    if let Some(v) = strv("files-icon") {
-        settings.files_icon_name = v;
     }
     if let Some(v) = strv("notes-socket") {
         if !v.is_empty() {
@@ -341,22 +320,6 @@ pub fn parse_app_config(settings: &mut AppSettings, vars: &HashMap<String, Strin
     }
     if let Some(v) = strv("shared-screen-fraction").and_then(|v| v.parse::<f64>().ok()) {
         settings.shared_screen_fraction = v.clamp(0.3, 1.0);
-    }
-    // A repeated id would list its command twice: keep the first.
-    let id_list = |v: &str| -> Vec<String> {
-        let mut ids: Vec<String> = Vec::new();
-        for p in v.split(',').map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()) {
-            if !ids.contains(&p) {
-                ids.push(p);
-            }
-        }
-        ids
-    };
-    if let Some(v) = strv("palette-first") {
-        settings.palette_first = id_list(&v);
-    }
-    if let Some(v) = strv("palette") {
-        settings.palette = id_list(&v);
     }
     if let Some(v) = strv("esc-close").and_then(|v| v.parse::<i64>().ok()) {
         settings.esc_close = v.max(0);
@@ -501,7 +464,6 @@ pub struct CommandSpec {
     pub panel: bool,
     pub label: Option<String>,
     pub aliases: Vec<String>,
-    pub in_palette: bool,
     pub sort: Option<String>,
     pub sort_descending: Option<bool>,
     pub terminal_words: Option<Vec<String>>,
@@ -552,7 +514,6 @@ impl Default for CommandSpec {
             panel: false,
             label: None,
             aliases: Vec::new(),
-            in_palette: true,
             sort: None,
             sort_descending: None,
             terminal_words: None,
@@ -601,7 +562,6 @@ pub fn make_command(name: &str, vars: &HashMap<String, String>) -> CommandSpec {
             s.label = Some(l);
         }
     }
-    s.in_palette = tri_of(vars.get("in-palette").map(String::as_str)).unwrap_or(true);
     s.aliases = csv(vars.get("aliases").map(String::as_str));
     s.paths = csv(vars.get("paths").or_else(|| vars.get("path")).map(String::as_str));
     s.root = vars.get("root").cloned();
@@ -688,7 +648,7 @@ pub struct ConfigIssue {
 pub const CONFIG_BOOL_KEYS: &[&str] = &[
     "enabled", "resize", "drag", "sticky", "voice", "terminal", "vim-mode",
     "recent", "checkbox", "hide-on-focus-loss", "float", "table", "shared-window",
-    "in-palette", "panel", "vim-keys", "vim-mode-badge", "show-help", "show-side-panel-button",
+    "panel", "vim-keys", "vim-mode-badge", "show-help", "show-side-panel-button",
     "show-size-badge", "magnifier", "square-magnifier", "copy-on-double-click", "save-path-fixed",
     "save-after-copy", "copy-path-after-save", "save-last-region", "reverse-arrow",
     "counter-outline", "insecure-pixelate", "syntax-highlight", "text-barcodes",
@@ -839,9 +799,6 @@ pub fn config_value_problem(section: &str, key: &str, value: &str) -> Option<Str
         } else {
             None
         };
-    }
-    if section == "app" && key.starts_with("quick-hotkey-") {
-        return crate::platform::global_hotkey::parse_spec(value).err();
     }
     if key == "favorites" {
         for e in value
@@ -1670,9 +1627,7 @@ mod tests {
         assert_eq!(s.terminal_font, "Hack Nerd Font");
         assert_eq!(s.jira_icon_name, "jira_icon.png");
         assert_eq!(s.confluence_icon_name, "confluence_icon.png");
-        assert_eq!(s.ai_icon_name, "");
         assert_eq!(s.app_icon_name, "app_icon.png");
-        assert_eq!(s.files_icon_name, "");
         assert_eq!(s.notes_socket_name, "ws-notes.sock");
         assert_eq!(s.switcher_window_name, "bansho");
         assert!(s.hide_on_focus_loss);
@@ -1692,10 +1647,7 @@ mod tests {
         let v = vars(&[
             ("shell", "/bin/zsh"),
             ("terminal-font", "Fira Code"),
-            ("ai-icon", "ai.png"),
             ("shared-width", "300"),     // below 400 -> ignored
-            ("palette-first", "Paths, filefast, paths"), // repeat dropped
-            ("palette", "Text-Table, paths, text-table"),
             ("esc-close", "2"),
             ("copy-toast", "Copied!"),
             ("header-style", "AURORA"),
@@ -1708,10 +1660,7 @@ mod tests {
 
         assert_eq!(s.shell, "/bin/zsh");
         assert_eq!(s.terminal_font, "Fira Code");
-        assert_eq!(s.ai_icon_name, "ai.png");
         assert_eq!(s.shared_width, 0.0);
-        assert_eq!(s.palette_first, vec!["paths", "filefast"]);
-        assert_eq!(s.palette, vec!["text-table", "paths"]);
         assert_eq!(s.esc_close, 2);
         assert_eq!(s.copy_toast, "Copied!");
         assert_eq!(s.header_style, HeaderStyle::Aurora);
@@ -1795,7 +1744,6 @@ mod tests {
         let d = make_command("plain", &vars(&[]));
         assert_eq!(d.kind, CommandKind::Shell);
         assert!(!d.resize && d.drag && d.sticky);
-        assert!(d.in_palette);
         assert!(d.recent);
     }
 
@@ -1806,7 +1754,6 @@ mod tests {
             return;
         }
         let v = vars(&[
-            ("in-palette", "false"),
             ("drag", "no"),
             ("resize", "yes"),
             ("checkbox", "on"),
@@ -1814,7 +1761,6 @@ mod tests {
             ("vim-esc-close", "5"),
         ]);
         let s = make_command("x", &v);
-        assert!(!s.in_palette);
         assert!(!s.drag);
         assert!(s.resize);
         assert_eq!(s.checkbox, Some(true));

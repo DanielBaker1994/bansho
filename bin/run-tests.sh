@@ -24,50 +24,14 @@ case "${1:-all}" in
     config)
         "$py" "$TESTS/test_config_text.py"
         ;;
-    recent)
-        rust_test engines::recent_files
-        ;;
-    fileops)
-        "$py" "$TESTS/test_file_ops.py"
-        ;;
-    status)
-        "$py" "$TESTS/test_status.py"
-        ;;
-    ai)
-        "$py" "$TESTS/test_ai_format.py"
-        ;;
-    filter)
-        rust_test engines::list_filter
-        ;;
-    paths)
-        rust_test engines::path_shelf
-        ;;
-    ignore)
-        "$py" "$TESTS/test_ignore_rules.py"
-        ;;
     jsonmgr)
         "$py" "$TESTS/test_jsonmgr.py"
-        ;;
-    screenshot)
-        rust_test screenshot
-        ;;
-    ansi)
-        rust_test engines::ansi_render
-        ;;
-    prose)
-        rust_test engines::ai_format
-        ;;
-    polish)
-        rust_test polish
         ;;
     panes)
         rust_test panes::pane_geometry
         ;;
     vim-keys)
         rust_test panes::vim_search
-        ;;
-    settings)
-        "$py" "$TESTS/test_settings_hub.py"
         ;;
     jira-data)
         "$py" "$TESTS/test_jira_data.py"
@@ -92,12 +56,6 @@ case "${1:-all}" in
         ;;
     confluence-pages)
         "$py" "$TESTS/test_confluence_pages.py"
-        ;;
-    shelf)
-        "$py" "$TESTS/test_shelf.py"
-        ;;
-    text-table)
-        "$py" "$TESTS/test_text_table.py"
         ;;
     helper)
         py=""
@@ -125,7 +83,7 @@ case "${1:-all}" in
     all|*)
         # the python suites with no `ws test` case of their own (the rest
         # have cases above), then every Rust test in the workspace
-        for t in "$TESTS/test_jira_poll.py" "$TESTS/test_confluence.py" "$TESTS/test_notifications.py"; do
+        for t in "$TESTS/test_jira_poll.py" "$TESTS/test_confluence.py"; do
             [ -f "$t" ] && echo "Running $(basename "$t" .py)..." && "$py" "$t"
         done
         rust_test

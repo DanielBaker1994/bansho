@@ -242,7 +242,7 @@ master–detail splits (Jira Config, AI), or a filter box over a
 list (the palette, /paths). Window padding is 8 pt. Density is high on
 purpose: Jira tabs hold 5k–20k rows.
 
-Tool panels (/screenshot, /paths, /filefast) are separate borderless cards
+Tool panels (retired in Phase 6; Lens has them now) were separate borderless cards
 placed on the mouse's screen, top at 20%. Overlays inside a window (the
 Cmd+/ shortcuts card, the Cmd+K action picker, sheets) are centred cards
 above a dimmed backdrop.

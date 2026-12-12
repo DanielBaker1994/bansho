@@ -10,19 +10,14 @@ from . import HelperError, method
 # its methods answer with a clear HelperError while ping and every other
 # group keep working.
 _MODULES = {
-    "ai_format": "ai_format",
     "confluence_pages": "confluence_pages",
     "config_text": "config_text",
-    "file_ops": "fileops",
-    "ignore_rules": "ignore",
     "jira_boards": "jira_boards",
     "jira_directory": "jira_directory",
     "jira_fields": "jira_fields",
     "jira_search": "jira_search",
     "jira_setup": "jira_setup",
     "jsonmgr": "jsonmgr",
-    "shelf": "shelf",
-    "status": "ws_status",
 }
 
 
@@ -42,171 +37,8 @@ for _mod, _alias in _MODULES.items():
     except Exception as _e:  # noqa: BLE001 - deliberately broad: keep the worker alive
         globals()[_alias] = _Unavailable(_mod, _e)
 
-_IGNORE_RULES = {}
-_IGNORE_NEXT = [1]
-
 # Requests run concurrently now; handle allocation must not race.
 _HANDLE_LOCK = threading.Lock()
-
-
-@method("ai.tables_as_text")
-def _ai_tables_as_text(params: dict) -> dict:
-    return {"text": ai_format.tables_as_text(params.get("md") or "")}
-
-
-@method("ai.markdown")
-def _ai_markdown(params: dict) -> dict:
-    return {"text": ai_format.markdown_for(params.get("md") or "", params.get("target") or "outlook")}
-
-
-@method("ai.pandoc_html")
-def _ai_pandoc_html(params: dict) -> dict:
-    return {"html": ai_format.pandoc_html(params.get("md") or "", bool(params.get("highlight")),
-                                          params.get("pandoc") or "")}
-
-
-@method("ai.styled")
-def _ai_styled(params: dict) -> dict:
-    return {"html": ai_format.styled(params.get("fragment") or "", params.get("target") or "outlook")}
-
-
-@method("ai.html")
-def _ai_html(params: dict) -> dict:
-    return {"html": ai_format.html(params.get("md") or "", params.get("target") or "outlook",
-                                   params.get("pandoc") or "")}
-
-
-@method("fileops.stack_new")
-def _fileops_stack_new(params: dict) -> dict:
-    return {"handle": fileops.stack_new(int(params.get("limit") or 50))}
-
-
-@method("fileops.stack_drop")
-def _fileops_stack_drop(params: dict) -> dict:
-    fileops.stack_drop(params.get("handle"))
-    return {}
-
-
-@method("fileops.stack_state")
-def _fileops_stack_state(params: dict) -> dict:
-    return fileops.stack_state(params.get("handle"))
-
-
-@method("fileops.stack_forget")
-def _fileops_stack_forget(params: dict) -> dict:
-    fileops.stack_forget(params.get("handle"))
-    return {}
-
-
-@method("fileops.stack_collapse")
-def _fileops_stack_collapse(params: dict) -> dict:
-    fileops.stack_collapse(params.get("handle"), int(params.get("since") or 0),
-                          params.get("what") or "")
-    return {}
-
-
-@method("fileops.transfer")
-def _fileops_transfer(params: dict) -> dict:
-    return fileops.transfer(params.get("paths") or [], params.get("into") or "",
-                            bool(params.get("move")), params.get("stack"))
-
-
-@method("fileops.duplicate")
-def _fileops_duplicate(params: dict) -> dict:
-    return fileops.duplicate(params.get("paths") or [], params.get("stack"))
-
-
-@method("fileops.trash")
-def _fileops_trash(params: dict) -> dict:
-    return fileops.trash(params.get("paths") or [], params.get("stack"))
-
-
-@method("fileops.create")
-def _fileops_create(params: dict) -> dict:
-    return fileops.create(params.get("name") or "", params.get("dir") or "",
-                          bool(params.get("folder")), params.get("stack"))
-
-
-@method("fileops.record_rename")
-def _fileops_record_rename(params: dict) -> dict:
-    fileops.record_rename(params.get("from") or "", params.get("to") or "",
-                          params.get("stack"))
-    return {}
-
-
-@method("fileops.place")
-def _fileops_place(params: dict) -> dict:
-    return fileops.place(params.get("items") or [], bool(params.get("move")),
-                         params.get("clash") or "replace", params.get("stack"))
-
-
-@method("fileops.undo")
-def _fileops_undo(params: dict) -> dict:
-    result = fileops.undo(params.get("stack"))
-    return result if result is not None else {}
-
-
-@method("fileops.redo")
-def _fileops_redo(params: dict) -> dict:
-    result = fileops.redo(params.get("stack"))
-    return result if result is not None else {}
-
-
-@method("status.gather")
-def _status_gather(params: dict) -> dict:
-    delay = params.get("delay")
-    return ws_status.gather(params.get("notify_script") or "",
-                            float(delay) if delay is not None else 0.3)
-
-
-@method("ignore.new")
-def _ignore_new(params: dict) -> dict:
-    rules = ignore.Rules(home=params.get("home") or None,
-                         shelf_file=params.get("shelfFile"),
-                         git_excludes=params.get("gitExcludes"))
-    with _HANDLE_LOCK:
-        handle = _IGNORE_NEXT[0]
-        _IGNORE_NEXT[0] += 1
-    _IGNORE_RULES[handle] = rules
-    return {"handle": handle}
-
-
-@method("ignore.drop")
-def _ignore_drop(params: dict) -> dict:
-    _IGNORE_RULES.pop(params.get("handle"), None)
-    return {}
-
-
-@method("ignore.set_shelf")
-def _ignore_set_shelf(params: dict) -> dict:
-    rules = _IGNORE_RULES.get(params.get("handle"))
-    if rules:
-        rules.set_shelf(params.get("file"))
-    return {}
-
-
-@method("ignore.set_git_excludes")
-def _ignore_set_git_excludes(params: dict) -> dict:
-    rules = _IGNORE_RULES.get(params.get("handle"))
-    if rules:
-        rules.set_git_excludes(params.get("path"))
-    return {}
-
-
-@method("ignore.set_recheck")
-def _ignore_set_recheck(params: dict) -> dict:
-    rules = _IGNORE_RULES.get(params.get("handle"))
-    if rules:
-        rules.set_recheck(float(params.get("seconds") or 2))
-    return {}
-
-
-@method("ignore.ignored")
-def _ignore_ignored(params: dict) -> dict:
-    rules = _IGNORE_RULES.get(params.get("handle"))
-    if rules is None:
-        return {"ignored": False}
-    return {"ignored": rules.ignored(params.get("path") or "", bool(params.get("isDir")))}
 
 
 @method("config.line")
@@ -336,47 +168,3 @@ def _config_resolve_binary(params: dict) -> dict:
     return {"path": config_text.resolve_binary(params.get("name") or "")}
 
 
-@method("shelf.canonical")
-def _shelf_canonical(params: dict) -> dict:
-    return {"result": shelf.canonical(params.get("path") or "")}
-
-
-@method("shelf.normalize")
-def _shelf_normalize(params: dict) -> dict:
-    return {"path": shelf.normalize(params.get("path") or "")}
-
-
-@method("shelf.bump")
-def _shelf_bump(params: dict) -> dict:
-    return {"items": shelf.bump(params.get("items") or [], params.get("path") or "",
-                                params.get("why") or "modified",
-                                float(params.get("at") or 0),
-                                int(params.get("limit") or shelf.MAX_LIMIT))}
-
-
-@method("shelf.dedup")
-def _shelf_dedup(params: dict) -> dict:
-    return {"items": shelf.dedup(params.get("items") or [])}
-
-
-@method("shelf.load")
-def _shelf_load(params: dict) -> dict:
-    return {"items": shelf.load_candidates(params.get("raw") or [])}
-
-
-@method("shelf.finalize")
-def _shelf_finalize(params: dict) -> dict:
-    return {"items": shelf.finalize(params.get("items") or [],
-                                    int(params.get("limit") or shelf.MAX_LIMIT))}
-
-
-@method("shelf.save")
-def _shelf_save(params: dict) -> dict:
-    shelf.save(params.get("path") or "", params.get("items") or [])
-    return {}
-
-
-@method("shelf.rekey")
-def _shelf_rekey(params: dict) -> dict:
-    return {"path": shelf.rekey(params.get("path") or "", params.get("old") or "",
-                                params.get("new") or "")}

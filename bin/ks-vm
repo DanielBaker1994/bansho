@@ -9,7 +9,6 @@
 #   bin/ks-vm ssh [CMD…]       shell (or one command) in the VM
 #   bin/ks-vm sync             build the working tree and copy it in (no flows run)
 #   bin/ks-vm pull GUEST HOST  copy a file out of the VM
-#   bin/ks-vm quick [--ids a,b] build, copy in, replay Tests/quick_flows.json (quick agent, real keys)
 #   bin/ks-vm grant [--check]  one-time: let ssh-run tools send keys + capture the screen
 #
 # KS_VM picks the VM (default ks-test). Each VM has its own lock, app build and run
@@ -140,7 +139,7 @@ build_vm_app() {
     say "building release binary …"
     mkdir -p "$VSTATE"
     ( cd "$ROOT/rust" && CARGO_TARGET_DIR="$ROOT/.build/rust-target" \
-        cargo build --release -p ws-rs -p ws-helpers ) >"$VSTATE/cargo.log" 2>&1 \
+        cargo build --release -p ws-rs ) >"$VSTATE/cargo.log" 2>&1 \
         || { tail -30 "$VSTATE/cargo.log"; die "cargo build failed"; }
     rm -rf "$VM_APP"
     cp -R "$ROOT/bansho.app" "$VM_APP"
@@ -249,33 +248,6 @@ cmd_test() {
     return $rc
 }
 
-cmd_quick() {
-    if [ -z "${KS_VM_LOCKED:-}" ]; then
-        mkdir -p "$VSTATE"
-        KS_VM_LOCKED=1 exec lockf -k "$VSTATE/test.lock" "$0" quick "$@"
-    fi
-    cmd_up
-    build_vm_app
-    sync_in
-    # Repo mode (commands.toml + bin/ beside the bundle): ~/.config/bansho -> the checkout
-    # (the owner now runs app mode with the repo at ~/src/bansho). The agent's
-    # pure config read (config::commands_conf_path) looks there.
-    gssh "pkill -f 'MacOS/bansho' ; rm -rf $G_REPO/bansho.app && cp -R $G_REPO/.build/vm-app/bansho.app $G_REPO/bansho.app
-          mkdir -p ~/.config && ln -sfn $G_REPO ~/.config/bansho"
-    local ts out rc=0 extra=""
-    [ $# -gt 0 ] && extra=$(printf '%q ' "$@")
-    ts=$(date +%Y%m%d-%H%M%S); out=".build/quick-runs/vm-$ts"
-    # Output to a file, stdin closed: anything the flows start (a forwarded
-    # main-app cold start) must not hold the ssh session open.
-    gssh "mkdir -p $G_REPO/$out && cd $G_REPO && $G_PY Tests/run_quick_flows.py --out $G_REPO/$out $extra \
-          >$G_REPO/$out/summary.txt 2>&1 </dev/null; rc=\$?; pkill -f 'MacOS/bansho'; cat $G_REPO/$out/summary.txt; exit \$rc" || rc=$?
-    mkdir -p "$ROOT/$out"
-    grsync ":$G_REPO/$out/" "$ROOT/$out/" || true
-    gssh "rm -rf $G_REPO/.build/quick-runs"
-    say "results: $out (exit $rc)"
-    return $rc
-}
-
 cmd_sync() {
     if [ -z "${KS_VM_LOCKED:-}" ]; then
         mkdir -p "$VSTATE"
@@ -298,7 +270,6 @@ case "${1:-}" in
     test)   shift; cmd_test "$@" ;;
     sync)   cmd_sync ;;
     grant)  shift; cmd_grant "$@" ;;
-    quick)  shift; cmd_quick "$@" ;;
     pull)   [ $# -eq 3 ] || die "usage: bin/ks-vm pull GUEST_PATH HOST_PATH"; grsync ":$2" "$3" ;;
     *)      die "usage: bin/ks-vm setup|up|down|status|ip|ssh [cmd]|test [run_flows args]|sync|grant [--check]|pull GUEST HOST" ;;
 esac

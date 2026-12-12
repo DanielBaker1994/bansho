@@ -22,34 +22,8 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Ask other apps for the windows and files shown in the switcher.</string>
+	<string>Ask other apps for the windows shown in the switcher.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© Daniel Baker</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Record your voice so voice notes can be transcribed to text.</string>
-	<key>NSServices</key>
-	<array>
-		<dict>
-			<key>NSMenuItem</key>
-			<dict>
-				<key>default</key>
-				<string>Copy Path</string>
-			</dict>
-			<key>NSMessage</key>
-			<string>copyFilePaths</string>
-			<key>NSRequiredContext</key>
-			<dict/>
-			<key>NSSendFileTypes</key>
-			<array>
-				<string>public.item</string>
-			</array>
-			<key>NSSendTypes</key>
-			<array>
-				<string>public.file-url</string>
-			</array>
-		</dict>
-	</array>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Transcribe voice notes to text using Apple speech recognition.</string>
 </dict>
 </plist>

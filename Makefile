@@ -4,8 +4,8 @@
 #   make install     build + zip, then install it the way every Mac does: ~/.dotfiles/setup.sh apps
 #   make uninstall   stop, remove the app, login items, privacy grants and caches
 #   make clean       wipe build output and workspace junk (the installed app keeps running)
-#   make test        unit tests (make test SUITE=screenshot for one suite)
-#   make perms       open Full Disk Access / Screen Recording and reveal the app
+#   make test        unit tests (make test SUITE=jira-data for one suite)
+#   make perms       open Full Disk Access / Accessibility and reveal the app
 #   make dmg         distributable .dmg in .build/dist/
 #   make release     push, build, and replace THE GitHub release (the only one) — after every push
 #   make doctor      full-stack health check
@@ -34,7 +34,7 @@ uninstall:
 # .build/vm is kept: it holds the test VM's ssh key.
 clean:
 	@find .build -mindepth 1 -maxdepth 1 ! -name vm -exec rm -rf {} + 2>/dev/null || true
-	@rm -rf rust/target rust/*/target rust/.build README.html README.pdf bin/winwatch bin/ks-livetext
+	@rm -rf rust/target rust/*/target rust/.build README.html README.pdf bin/ks-livetext
 	@find . -path ./.git -prune -o \( -name __pycache__ -o -name .DS_Store \) -prune -exec rm -rf {} + 2>/dev/null || true
 	@[ -L bansho.app ] || rm -rf bansho.app
 	@echo "clean: build output and workspace junk removed (installed app untouched)"
