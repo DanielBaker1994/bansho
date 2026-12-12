@@ -276,17 +276,16 @@ class JsonLaziness(unittest.TestCase):
                 p.stdin.flush()
                 return json.loads(p.stdout.readline())
 
-            first = call(1, "shelf.bump", {"items": [], "path": "/x"})
+            first = call(1, "jira.paths")
             self.assertFalse(first["ok"], first)
             self.assertIn("json data", first["error"]["message"])
             self.assertIn("missing", first["error"]["message"])
             self.assertTrue(call(2, "ping")["ok"], "the worker stays alive")
             os.makedirs(os.path.join(root, "pylib"), exist_ok=True)
-            with open(os.path.join(root, "pylib", "shelf.json"), "w") as fh:
-                json.dump({"max_limit": 9, "whys": ["a"], "activity_whys": ["b"]}, fh)
-            third = call(3, "shelf.bump", {"items": [], "path": "/x"})
+            shutil.copy(os.path.join(ROOT, "pylib", "paths.json"), os.path.join(root, "pylib", "paths.json"))
+            third = call(3, "jira.paths")
             self.assertTrue(third["ok"], third)
-            self.assertEqual(third["result"]["items"][0]["path"], "/x")
+            self.assertIn("configJson", third["result"])
             self.assertTrue(call(4, "shutdown")["ok"])
         finally:
             if p.poll() is None:
