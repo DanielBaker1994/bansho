@@ -15,20 +15,17 @@ terminal-font-size = 30
 
 font-install-casks = "JetBrains Mono Nerd Font|font-jetbrains-mono-nerd-font|nerd, Fira Code Nerd Font|font-fira-code-nerd-font|nerd, Iosevka Term Nerd Font|font-iosevka-term-nerd-font|nerd, IBM Plex Mono|font-ibm-plex-mono|mono, Cascadia Code|font-cascadia-code|mono, Inter|font-inter|sans, Source Serif 4|font-source-serif-4|serif"
 
-
 app-dirs = "/Applications, /Applications/Utilities, /System/Applications, /System/Applications/Utilities, /System/Library/CoreServices, ~/Applications"
 
 app-icon = "app_icon.png"
 jira-icon = "jira_icon.png"
 confluence-icon = "confluence_icon.png"
-ai-icon = ""
-files-icon = ""
 
 notes-socket = "ws-notes.sock"
 switcher-name = "bansho"
 
 switcher-width = 760
-# The shared window (Files / Jira / Confluence / AI). It opens at this share of
+# The shared window (Jira / Confluence). It opens at this share of
 # the screen's visible area; set shared-width / shared-height (points) for a
 # fixed size instead. It never goes under the minimum (drag, resize keys, a
 # re-show): below 900x560 the views clip and overlap.
@@ -42,8 +39,6 @@ detail-name = "jira-detail"
 # Log paths are managed by pylib/log_hub.py
 # All logs go to logs/YYYY_MM_DD/*.log (date-based rolling)
 
-voice-locale = "en-US"
-screenshot-apps = "org.flameshot, pl.maketheweb.cleanshotx, cc.ffitch.shottr, com.skitch.skitch"
 hide-on-focus-loss = false
 
 preview-border = "#c0c0c0"
@@ -73,215 +68,9 @@ info = "63CDCF"
 
 [themes]
 
-[paths]
-enabled = true
-type = "shell"
-  label = "Find Recent Files"
-icon = "folder"
-sticky = true
-float = true
-limit = 25
-return = "file"
-clipboard = true
-ignore-file = "config/paths.ignore"
-aliases = "recent"
-popup-width-fraction = 0.78
-popup-height-fraction = 0.40
-popup-anchor = "top-right"
-popup-inset = 16
-
 [pane-find]
 rows = 12
 width = 640
-
-[screenshot]
-
-history = 30
-# Every Hyper+X capture is kept here (Recents); pinned as "Screenshots" in Files.
-history-dir = "~/Library/Caches/bansho/screenshots"
-enabled = true
-label = "Screenshot"
-type = "shell"
-icon = "camera"
-ui-color = "#740096"
-contrast-color = "#270032"
-contrast-opacity = 188
-draw-color = "#288000"
-highlighter-color = "#ffe600"
-user-colors = "picker, #800000, #ff0000, #ffff00, #00ff00, #008000, #00ffff, #0000ff, #ff00ff, #800080"
-# Actions sit strictly above the selection; drawing tools sit strictly below it.
-buttons = "text, selection, arrow, marker, counter, pencil, line, rectangle, circle, pixelate, invert, copy, copy-text, save, pin, record, recent"
-button-size = 0
-show-help = true
-help-opacity = 0.14
-show-side-panel-button = true
-side-panel-width = 250
-side-panel-size-label = "Active tool size:"
-side-panel-color-label = "Active Color:"
-side-panel-grab-label = "Grab Color"
-side-panel-grid-label = "Display grid"
-side-panel-no-tool = "Pick a tool"
-side-panel-tab-label = "Tool Settings"
-draw-thickness = 0
-draw-font-size = 0
-show-size-badge = false
-magnifier = false
-square-magnifier = false
-copy-on-double-click = false
-return = "copy"
-start-mode = "text"
-text-languages = ""
-# Vision's language correction "fixes" code (vec! [, format! (, { -> <): off.
-text-correction = false
-# fast | accurate | auto. auto = fast until the accurate model is ready, then
-# accurate (far better: small text, code, symbols, any script). Its first use
-# compiles it once per bundle id + macOS build (~45 s, in the background, quick
-# agent only) into ~/Library/Caches/dev.danielbaker.bansho; after that every
-# launch loads it in ~150 ms. Measured on macOS 27 (26A428), 2026-12-03.
-text-accuracy = "auto"
-text-column-gap = 1.0
-text-toast = "Copied {} to clipboard"
-no-text-toast = "No text found"
-# Copy Text: a QR code / barcode in the area is copied as its contents (a URL,
-# a Wi-Fi string …) instead of the text around it.
-text-barcodes = true
-code-toast = "Copied the contents of {}"
-# Shift+G (pick a colour from the screen) also copies the colour's hex; plain G
-# only picks it for drawing.
-grab-copies-hex = true
-hex-toast = "Copied {}"
-# Files / Find Recent Files ▸ right-click on pictures (empty = no row).
-text-menu-title = "Copy Text from Picture"
-# …and copy them as `![](/abs/path)` (spaces as %20), like nvim <leader>pi.
-markdown-menu-title = "Copy as Markdown"
-markdown-toast = "Copied {} as Markdown"
-save-path = "/private/tmp"
-save-path-fixed = false
-filename-pattern = "%F_%H-%M"
-save-format = "png"
-jpeg-quality = 75
-save-after-copy = false
-copy-path-after-save = false
-preview = true
-undo-limit = 100
-merge-gap = 16
-merge-gutter = 44
-merge-label-size = 18
-merge-background = "#1e1e1e"
-merge-label-color = "#ffc400"
-merge-border-width = 1
-merge-border-color = "#8c8c8c"
-merge-max-scale = 3
-merge-direction = "vertical"
-merge-vertical-label = "↓ Vertical"
-merge-horizontal-label = "→ Horizontal"
-merge-hint = "Shift-click to merge"
-merge-picked-hint = "{} picked · release Shift to merge"
-# The merge editor's numbered strip (left edge): drag a photo to reorder.
-merge-order-hint = "Drag to reorder"
-# File lists (Find Recent Files, Files) ▸ right-click on pictures only
-# (checked by their bytes, not the extension): one → edit it, 2+ → merge them.
-editor-menu-title = "Open in Screenshot Editor"
-editor-merge-menu-title = "Merge {} Photos in Screenshot Editor"
-arrow-style = 0
-reverse-arrow = false
-counter-outline = true
-insecure-pixelate = false
-delay = 0
-# Cmd+T in the overlay: hide, wait this many seconds, capture the same area.
-retake-delay = 3
-font = "JetBrains Mono"
-copy-toast = "Capture saved to clipboard"
-save-toast = "Capture saved as {}"
-permission-toast = "Screen Recording permission needed — opening Settings…"
-fail-toast = "Screen capture failed"
-# Overlay shortcuts. The help card (until you select) shows the first eleven;
-# Cmd+/ shows every row. Only the texts are configurable, not the keys.
-help-mouse = "Select an area · W snaps to a window"
-help-copy = "Copy to clipboard"
-help-save = "Save to a file"
-help-pin = "Pin on screen"
-help-copy-text = "Copy text mode"
-help-record = "Record the selection (Hyper+X stops)"
-help-last-region = "Select the last area again"
-help-recent = "Recent screenshots"
-help-space = "Tool settings"
-help-shortcuts = "All shortcuts"
-help-esc = "Exit"
-help-tools = "Pencil, line, arrow, rectangle, filled, circle, marker, text, pixelate, invert"
-help-retake = "Retake after the delay (menus, hovers)"
-help-copy-text-now = "Copy the text in the selection"
-help-wheel = "Change tool size"
-help-right-click = "Colour wheel"
-help-grab = "Pick a colour from the screen (⇧G also copies its hex)"
-help-arrows = "Move the selection (⇧ resizes)"
-help-move = "Move mode"
-help-undo = "Undo / redo"
-help-select-all = "Select the whole screen"
-help-delete = "Delete the selected drawing"
-help-text = "Drag over text to copy it"
-help-text-mode = "Back to screenshot mode"
-
-[screenshot-recents]
-# Hyper+S ▸ the Hyper+X overlay opened on its Recent stop: the same recents
-# grid as Tab-ing there or Cmd+R (same keys, mouse, right-click menu).
-enabled = true
-type = "shell"
-label = "Screenshot Recents"
-icon = "camera"
-
-[pane-shot]
-# The focused herdr terminal pane as a picture (its scrollback, not just what
-# is on screen). `bansho pane-shot` from a shell; works
-# without the main app.
-enabled = true
-type = "shell"
-label = "Pane Shot"
-icon = "terminal"
-lines = 200
-save = true
-copy = true
-preview = true
-herdr-bin = "~/.local/bin/herdr"
-ghostty-bin = "/Applications/Ghostty.app/Contents/MacOS/ghostty"
-font = ""
-font-size = ""
-background = ""
-padding = 16
-save-path = ""
-filename-pattern = "%F_%H-%M-%S pane"
-toast = "Screenshot of {pane} copied ({n} lines)"
-
-[files]
-enabled = true
-aliases = "Finder"
-label = "Files"
-type = "files"
-name = "files"
-title = ""
-root = "~/"
-width = 760
-height = 560
-font = "SF Mono"
-resize = true
-
-favorites = "~/notes, ~/Desktop, /tmp"
-# The Screenshots pin ([screenshot] history-dir) at the top of Pinned.
-pin-screenshots = true
-screenshots-pin-label = "Screenshots"
-
-start = "recent"
-
-sort = "created"
-sort-order = "desc"
-background-color = 262335
-header-color = 171520
-browser-background = 99262335
-text-color = "F0EFF5"
-dim-color = "9D98C4"
-highlight-color = 463465
-accent-color = "FF7EDB"
-palette = "36F9F6, 72F1B8, FEDE5D, FE4450, 03EDF9"
 
 [jira]
 enabled = true
@@ -356,35 +145,10 @@ sidebar-width = 140
 sidebar-min-width = 140
 sidebar-max-width = 480
 
-[ai]
-enabled = true
-label = "AI"
-# Polish = dotfiles' mdgen polish -> the herdr agent `email` (watch it: herdr prefix+a -> email);
-# Open in Outlook = mdgen email --open (no AI).
-mdgen-bin = "~/.local/bin/mdgen"
-
-pandoc-bin = "/opt/homebrew/bin/pandoc"
-
-split = 0.5
-
-font-size = 14
-font = ""
-
-copy-toast = "Copied to clipboard"
-background-color = "192330"
-header-color = "0F141C"
-text-color = "CDCECF"
-dim-color = "AEAFB0"
-highlight-color = "2B3B51"
-accent-color = "719CD6"
-palette = "9D79D6, 81B29A, DBC074, C94F6D, 63CDCF"
-
 [icons]
 bansho = "*:app"
 
 [shortcuts]
-"all: Hyper+X" = "screenshot (Flameshot-style capture + annotate)"
-"all: Hyper+/" = "ws-settings: every shortcut + setting (search, edit)"
 "all: Cmd+W" = "hide the window"
 "all: Ctrl+B L" = "prefix (in this window only): back to the previous view"
 "all: Ctrl+B W" = "prefix: view switcher — the app's views (type / for every command); type to filter, Ctrl+N/P move, Return opens"
@@ -398,9 +162,9 @@ bansho = "*:app"
 "sidebar: Space" = "open the row, stay in the sidebar"
 "sidebar: Home / End / PgUp / PgDn" = "jump in the rows"
 "sidebar: a letter" = "the next row starting with it"
-"sidebar: Esc" = "back to the content"
 "preview: ↑ ↓ / PgUp / PgDn / Space" = "scroll the page (Shift+Space = back up)"
 "preview: Cmd+A / Cmd+C" = "select all / copy"
+"sidebar: Esc" = "back to the content"
 "all: Ctrl+W" = "any text field (popups, search bars, sheets, editors): delete the word before the cursor (the terminal keeps its own Ctrl+W)"
 "all: j / k" = "normal mode (a sidebar, list, preview — the NORMAL chip): down / up"
 "all: gg / G" = "normal mode: first / last row (a page: top / bottom)"
@@ -414,49 +178,9 @@ bansho = "*:app"
 "all: Cmd+Opt+Plus / Cmd+Opt+Minus" = "grow / shrink the window"
 "all: Ctrl+Shift+H / J / K / L" = "resize the window (tmux style; Ctrl+Shift only, no Cmd/Opt)"
 "all: Cmd+/" = "this list"
-"all: Cmd+," = "Settings (ws-settings, same as Hyper+/)"
 "all: Cmd+0" = "reset the window to its default size"
-"all: Cmd+F / Cmd+G / Cmd+Shift+G" = "in a text box or text preview (AI, Files preview): find bar, next / previous match"
+"all: Cmd+F / Cmd+G / Cmd+Shift+G" = "in a text box or text preview: find bar, next / previous match"
 "all: Opt+← → / Cmd+← → / Opt+Delete / Ctrl+A E K" = "any text field: the standard Mac editing keys (word, line, delete word, line start / end / kill)"
-"files: ↑ ↓ / Ctrl+N / Ctrl+P" = "move through the list"
-"files: Return / Cmd+O / Cmd+Down" = "open (folders: go in)"
-"files: ← / →" = "parent folder / open"
-"files: Opt+→ / Opt+←" = "expand / collapse the selected folder in place"
-"files: Cmd+T / Cmd+W" = "new tab / close the tab (the last one hides the window)"
-"files: Cmd+Shift+] / Cmd+Shift+[" = "next / previous tab"
-"files: Tab" = "complete the typed path"
-"files: Cmd+L / Cmd+F" = "focus the filter / address bar (in it, Cmd+A/C/V/X/Z edit the text)"
-"files: Cmd+Shift+G" = "Go to Folder: the address bar with its text selected"
-"files: Cmd+Shift+H / D / O, Cmd+Opt+L" = "go to Home / Desktop / Documents / Downloads"
-"files: Cmd+K / Cmd+Opt+C" = "copy the selected file's path"
-"files: Cmd+R / F2 / click the selected name" = "rename the file (Return renames, Esc cancels); several selected: Rename N Items (replace / add / number)"
-"files: Space / Cmd+Y" = "Quick Look the selected file (Cmd+Opt+Y = full screen)"
-"files: Cmd+I" = "Get Info: kind, size, where, dates, permissions"
-"files: Shift+click / Cmd+click / Cmd+A" = "select several files"
-"files: Cmd+Opt+A" = "deselect all"
-"files: Cmd+C / Cmd+X / Cmd+V" = "copy / cut / paste files (in the list)"
-"files: Cmd+D" = "duplicate"
-"files: Cmd+Delete" = "move to the Trash"
-"files: Cmd+Opt+Delete" = "delete immediately (asks first, no undo)"
-"files: Cmd+Shift+Delete" = "empty the Trash (asks first)"
-"files: Cmd+Z / Cmd+Shift+Z" = "undo / redo the last rename / move / copy / trash"
-"files: Cmd+Shift+N" = "new folder"
-"files: Cmd+Ctrl+N" = "new folder with the selected files in it"
-"files: Cmd+Ctrl+T" = "pin the selected folder (else this one) to the sidebar"
-"files: Cmd+Shift+P" = "show / hide the preview pane"
-"files: Cmd+Opt+S" = "show / hide the sidebar (same as Cmd+\\)"
-"files: Cmd+Ctrl+Opt+1 / 2 / 5 / 6 / 7" = "sort by name / kind / date modified / date created / size"
-"files: Cmd+E" = "eject the volume (under /Volumes)"
-"files: Cmd+[ / Cmd+]" = "back / forward"
-"files: Cmd+Up" = "parent folder (Recent: the file's folder)"
-"files: Cmd+Down" = "open the selected row"
-"files: Cmd+Opt+V" = "move the copied files here"
-"files: Shift+↑ / Shift+↓" = "grow the selection"
-"files: Home / End / PgUp / PgDn" = "jump in the list"
-"files: Cmd+Shift+." = "show / hide hidden files"
-"files: **" = "in the filter: search every folder below"
-"files: term" = "in the filter + Return: a shell in that folder"
-"files: Esc Esc" = "hide"
 "jira: Cmd+F" = "live search (from the search strip: close it)"
 "jira: Cmd+L" = "focus the search box"
 "jira: Cmd+I" = "show / hide the issue panel (Return opens the full detail)"
@@ -472,10 +196,6 @@ bansho = "*:app"
 "jira: Ctrl+Space" = "tick the row (Cmd+K acts on ticked rows)"
 "jira: Esc" = "back (details, releases, config) / close the search"
 "jira: 1-9" = "in the Cmd+K menu: run that action"
-"ai: Ctrl+Enter / Cmd+Enter" = "Polish: the email agent fixes grammar + markdown and replaces your text (Cmd+Z undoes)"
-"ai: Cmd+L" = "focus your text"
-"ai: Cmd+Z / Cmd+Shift+Z" = "undo / redo in your text"
-"ai: Esc" = "stop a running request; idle: hide (only when Esc Hides Window is on)"
 "confluence: Return" = "search; in the results: open in the browser"
 "confluence: ↑ ↓ / Ctrl+N / Ctrl+P" = "move through the results"
 "confluence: Cmd+Return / Cmd+O" = "open in the browser"
@@ -485,51 +205,6 @@ bansho = "*:app"
 "confluence: Cmd+L / Cmd+F" = "focus the search box"
 "confluence: Cmd+R" = "search again"
 "confluence: Esc" = "close an open filter, else clear the query"
-"paths: ↑ ↓ / Ctrl+N / Ctrl+P" = "move (Shift = grow the selection)"
-"paths: Return" = "[paths] return: file | path | open"
-"paths: Cmd+C / Cmd+K" = "copy the path text"
-"paths: Cmd+Shift+C" = "copy the file(s)"
-"paths: Space / Cmd+Y" = "Quick Look"
-"paths: Cmd+O" = "open"
-"paths: Cmd+R" = "rename"
-"paths: Cmd+Shift+R" = "reveal in Finder"
-"paths: Cmd+Delete" = "forget the row"
-"paths: Esc / Cmd+W" = "close"
-"text-table: Cmd+Return" = "copy the table for Outlook (pastes as a real table) and close"
-"text-table: Cmd+S / Cmd+Shift+Return" = "save the Markdown table as a .md file and copy it"
-"text-table: Cmd+Shift+C" = "copy the Markdown table text"
-"text-table: Esc" = "close and go back to the app you came from"
-"prettyprint: Cmd+Return" = "copy formatted contents and close"
-"prettyprint: Cmd+S" = "save formatted output to a file and copy its path"
-"prettyprint: Cmd+Shift+C" = "copy formatted contents"
-"prettyprint: Esc" = "close and go back to the app you came from"
-"filefast: Return / Cmd+Return / Cmd+S" = "save the pasted text to a dated file and copy its path"
-"filefast: Tab" = "switch between the file name and paste box"
-"filefast: Esc" = "close and go back to the app you came from"
-"screenshot: Mouse drag" = "select an area (Shift = square); drag inside = move it"
-"screenshot: P D A H/M R F C T 1 B I" = "pencil, line, arrow, highlighter, rectangle, filled rectangle, circle, text, counter, pixelate, invert (again = off)"
-"screenshot: G" = "grab a color from the screen (Esc cancels)"
-"screenshot: Space" = "side panel (size, color, grid, text style, layers)"
-"screenshot: ← ↑ → ↓" = "move the selection 1 pt (Shift = resize, Cmd+Shift = from the center)"
-"screenshot: Cmd+A" = "select the whole display"
-"screenshot: W" = "select the window under the pointer"
-"screenshot: V" = "record the selection as a video (Hyper+X again stops; the .mov path is copied)"
-"screenshot: Cmd+P" = "pin the shot on the desktop"
-"screenshot: Cmd+R" = "recent shots"
-"screenshot: Cmd+M" = "move-selection mode"
-"screenshot: Cmd+Z / Cmd+Shift+Z" = "undo / redo"
-"screenshot: Cmd+C / Ctrl+C / Return" = "copy and close (Return = [screenshot] return)"
-"screenshot: Cmd+S" = "save as… (edit the path, Return saves and closes)"
-"screenshot: Tab / Shift+Tab / O" = "cycle the header pill (Copy Text → Screenshot → Recent); O toggles Copy Text mode (drag over text → OCR + copy)"
-"screenshot: Cmd+Shift+C" = "copy the TEXT in the selection (OCR) and close"
-"screenshot: Shift+drag (Copy Text) / Cmd+Shift+T" = "OCR the selection and open Text to Table directly"
-"screenshot: Cmd+Return" = "finish the text being typed"
-"screenshot: Delete" = "delete the selected object"
-"screenshot: Mouse wheel" = "tool / object size (Cmd+wheel: the next counter number)"
-"screenshot: Right-click" = "color wheel"
-"screenshot: Shift while drawing" = "snap angles / square"
-"screenshot: Shift / Cmd + drag a handle" = "mirror resize / keep aspect"
-"screenshot: Esc / Cmd+Q" = "one step back (text, wheel, panel, object, tool), then exit"
 
 [health-checks]
 enabled = true
@@ -622,33 +297,8 @@ setup-curl-failed = "✗ {error}"
 setup-saves-to = "Saves to {path} (chmod 600)."
 setup-env-note = "Using JIRA_{key} from the environment — save will persist it into config.json."
 
-[notifications]
-enabled = true
-
-sources = "outlook, imessage"
-
-poll-seconds = 60
-
-hide-when-zero = true
-
-mention-max-age-hours = 24
-
-outlook-enabled = true
-outlook-app = "com.microsoft.Outlook"
-outlook-tag = "MAIL"
-
-imessage-enabled = true
-imessage-app = "com.apple.MobileSMS"
-imessage-tag = "MESSAGES"
-
 [setup]
 title = "bansho — Setup & Health Check"
 intro = ""
 width = 640
 height = 620
-
-[settings-hub]
-layers = "app, aerospace, herdr, ghostty, vim"
-colors = "theme"
-window-title = "ws-settings"
-undo-limit = 20
