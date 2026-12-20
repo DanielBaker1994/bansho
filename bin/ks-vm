@@ -11,7 +11,7 @@
 #   bin/ks-vm pull GUEST HOST  copy a file out of the VM
 #   bin/ks-vm grant [--check]  one-time: let ssh-run tools send keys + capture the screen
 #
-# KS_VM picks the VM (default ks-test). Each VM has its own lock, app build and run
+# KS_VM picks the VM (default lens-test, the one shared VM). Each VM has its own lock, app build and run
 # log, so two VMs (Apple's licence allows two per host) can run side by side.
 #
 # The VM is headless (`tart run --no-graphics`): its own virtual display and
@@ -21,7 +21,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 TART=${TART:-$(command -v tart || echo "$HOME/.local/bin/tart")}
-VM=${KS_VM:-ks-test}
+VM=${KS_VM:-lens-test}
 IMAGE=${KS_VM_IMAGE:-ghcr.io/cirruslabs/macos-tahoe-vanilla:26.6.2}
 CPUS=${KS_VM_CPUS:-4}
 MEM_MB=${KS_VM_MEM_MB:-4096}
@@ -32,7 +32,7 @@ G_PY=/Users/$GUSER/py/bin/python3
 STATE=$ROOT/.build/vm
 PY_TGZ=$STATE/dl/cpython-3.12.15+20261003-aarch64-apple-darwin-install_only.tar.gz
 # Per-VM files: the default VM keeps the original paths.
-if [ "$VM" = ks-test ]; then VSTATE=$STATE; else VSTATE=$STATE/$VM; fi
+if [ "$VM" = lens-test ]; then VSTATE=$STATE; else VSTATE=$STATE/$VM; fi
 VM_APP=$VSTATE/bansho.app   # host-side build of the bundle for the VM
 SIGN_ID="$(security find-identity -v -p codesigning 2>/dev/null | grep "\"" | head -1 | sed -E "s/.*\"(.*)\".*/\1/")"; SIGN_ID="${SIGN_ID:--}"
 BUNDLE_ID=dev.danielbaker.bansho

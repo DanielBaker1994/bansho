@@ -164,7 +164,7 @@ An agent can drive and verify the app over the socket — no computer control:
   real state (windows, `views.*.shown`). **The GUI sandbox pops UI onto the owner's screen:**
   `open -g` does not stop the app activating itself. Raw-exec of the binary (not `open`) never
   answers the socket — always launch via `open`.
-- **`bin/ks-vm`**: GUI test runs happen in a headless macOS VM (Tart `ks-test`), never on the owner's
+- **`bin/ks-vm`**: GUI test runs happen in a headless macOS VM (Tart `lens-test`, the one shared VM), never on the owner's
   screen: `bin/ks-vm test [Tests/run_flows.py args]`. See `TESTING.md` §3.0.
 - **`bin/ks-mcp`** (+ `bin/ks-mcp.py`): legacy stdio MCP bridge, registered in `opencode.json`
   (`bansho` live = `KS_MCP_READ_ONLY=1`; `bansho-sandbox` disabled). Tools: `ks_state`,

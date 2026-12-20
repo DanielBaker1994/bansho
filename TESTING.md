@@ -86,7 +86,7 @@ All paths are relative to the repo root. `$LANE` is the lane id, `$OUT` its fold
 `.build/hammer/<run>/<lane>/`.
 
 ```bash
-# The VM: headless macOS 26 (Tart, `ks-test`), own window server; the host is never touched.
+# The VM: headless macOS 26 (Tart, `lens-test`: the one shared VM; clone it for parallel runs), own window server; the host is never touched.
 bin/ks-vm setup                        # once
 bin/ks-vm grant                        # once: Accessibility + Screen Recording for ssh-run tools (done 2026-11-26; --check verifies)
 bin/ks-vm test                         # build the tree, copy in, run all flows -> .build/flow-runs/vm-<ts>/
