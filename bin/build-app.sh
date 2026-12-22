@@ -99,7 +99,7 @@ fi
 [ -f "$ICNS" ] && cp "$ICNS" "$RES/AppIcon.icns"
 
 # resources: tracked + untracked-but-not-ignored files only (no caches, no junk)
-for d in $RESOURCE_LINK_DIRS $RESOURCE_SEED_DIRS; do
+for d in $RESOURCE_LINK_DIRS $RESOURCE_SEED_DIRS $RESOURCE_DIRS; do
     { [ "$d" = bin ] || [ ! -d "$ROOT/$d" ]; } && continue
     (cd "$ROOT" && git ls-files -co --exclude-standard -- "$d") | while IFS= read -r f; do
         mkdir -p "$RES/$(dirname "$f")"
