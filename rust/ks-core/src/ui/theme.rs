@@ -7,7 +7,7 @@
 //! only [`Rgba::to_nscolor`] crosses into `objc2_app_kit::NSColor`.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 #[cfg(target_os = "macos")]
 use objc2::rc::Retained;
@@ -213,6 +213,10 @@ pub struct PopupColors {
     pub highlight: Rgba,
     pub accent: Rgba,
     pub palette: PopupPalette,
+    /// Liquid Glass (`[theme] style = "glass"`): the fields above are opaque composites of the glass tokens
+    /// (safe for `.opaque()`, `base()` and the contrast helpers); the fills the views draw come from
+    /// `mantle()` / `crust()` / `surface0()` / `surface1()` and the `style` functions, which are translucent.
+    pub glass: bool,
 }
 
 impl Default for PopupColors {
@@ -225,11 +229,35 @@ impl Default for PopupColors {
             highlight: Rgba::from_u8(63, 74, 90, 255),
             accent: Rgba::from_u8(85, 104, 130, 255),
             palette: PopupPalette::default(),
+            glass: false,
         }
     }
 }
 
 impl PopupColors {
+    /// The Liquid Glass colours: every section and window reads these, whatever `[theme]` or the
+    /// per-section colours say. Fields are opaque composites over the tint (`TINT`).
+    pub fn glass_tokens() -> PopupColors {
+        use super::glass as g;
+        let over = |fg: Rgba, a: f64| g::TINT.blended(a, fg);
+        PopupColors {
+            background: g::TINT,
+            border: over(Rgba::WHITE, g::PANEL_BORDER_ALPHA),
+            text: g::TEXT,
+            dim: over(g::TEXT, g::DIM_ALPHA),
+            highlight: over(Rgba::WHITE, g::HIGHLIGHT_ALPHA),
+            accent: g::ACCENT,
+            palette: PopupPalette {
+                accent2: g::ACCENT2,
+                success: g::SUCCESS,
+                warning: g::WARNING,
+                danger: g::DANGER,
+                info: g::INFO,
+            },
+            glass: true,
+        }
+    }
+
     pub fn is_light(&self) -> bool {
         self.background.luminance() > 0.45
     }
@@ -247,20 +275,45 @@ impl PopupColors {
         }
     }
 
+    /// The inner strip / sidebar / well fill. Glass: black 18 %, translucent so the photo shows through.
     pub fn mantle(&self) -> Rgba {
+        if self.glass {
+            return Rgba::BLACK.with_alpha(crate::ui::glass::HEADER_ALPHA);
+        }
         self.deeper(0.22)
     }
 
+    /// Glass: black 30 %.
     pub fn crust(&self) -> Rgba {
+        if self.glass {
+            return Rgba::BLACK.with_alpha(0.30);
+        }
         self.deeper(0.42)
     }
 
+    /// Glass: white 8 % (the pill track).
     pub fn surface0(&self) -> Rgba {
+        if self.glass {
+            return Rgba::WHITE.with_alpha(crate::ui::glass::TRACK_ALPHA);
+        }
         self.base().blended(0.09, self.text.opaque())
     }
 
+    /// Glass: white 14 %.
     pub fn surface1(&self) -> Rgba {
+        if self.glass {
+            return Rgba::WHITE.with_alpha(crate::ui::glass::TRACK_BORDER_ALPHA);
+        }
         self.base().blended(0.16, self.text.opaque())
+    }
+
+    /// The opaque colour text on an accent fill is drawn in (the deep tint).
+    fn on_accent_dark(&self) -> Rgba {
+        if self.glass {
+            self.base().blended(0.42, Rgba::BLACK)
+        } else {
+            self.crust()
+        }
     }
 
     /// `ButtonStyle.accent(self)`.
@@ -277,8 +330,8 @@ impl PopupColors {
 
     pub fn on_accent(&self) -> Rgba {
         let a = self.accent_on();
-        if self.crust().contrast(a) >= 4.5 {
-            self.crust()
+        if self.on_accent_dark().contrast(a) >= 4.5 {
+            self.on_accent_dark()
         } else if Rgba::WHITE.contrast(a) >= Rgba::BLACK.contrast(a) {
             Rgba::WHITE
         } else {
@@ -359,6 +412,25 @@ pub struct LoadedTheme {
 
 static THEME_STATE: std::sync::RwLock<Option<LoadedTheme>> = std::sync::RwLock::new(None);
 
+/// `[theme] style`: glass (default; missing or bad = glass) or card. Read by every drawing path.
+static GLASS: AtomicBool = AtomicBool::new(false); // set by install_theme (missing style = glass)
+static PHOTO: std::sync::RwLock<Option<crate::ui::glass::PhotoSetting>> = std::sync::RwLock::new(None);
+
+/// `true` when windows draw as Liquid Glass.
+pub fn is_glass() -> bool {
+    GLASS.load(Ordering::Relaxed)
+}
+
+/// `[theme] style` value → glass? `card` (any case) = false; anything else, or missing = true.
+pub fn style_is_glass(value: Option<&str>) -> bool {
+    !value.map(|v| v.trim().eq_ignore_ascii_case("card")).unwrap_or(false)
+}
+
+/// `[theme] photo`; ignored (no photo) unless glass is on.
+pub fn photo_setting() -> crate::ui::glass::PhotoSetting {
+    PHOTO.read().ok().and_then(|g| g.clone()).unwrap_or(crate::ui::glass::PhotoSetting::Rotate)
+}
+
 fn theme_state() -> Option<LoadedTheme> {
     THEME_STATE.read().ok().and_then(|g| g.clone())
 }
@@ -371,6 +443,10 @@ pub fn install_theme(theme: &HashMap<String, String>, sections: HashMap<String, 
         .filter_map(|(k, v)| HexColor::parse(v.trim()).map(|c| (k.to_lowercase(), c)))
         .collect();
     let globals = ThemeGlobals::from_overrides(&map);
+    GLASS.store(style_is_glass(theme.get("style").map(String::as_str)), Ordering::Relaxed);
+    if let Ok(mut p) = PHOTO.write() {
+        *p = Some(crate::ui::glass::PhotoSetting::parse(theme.get("photo").map(String::as_str)));
+    }
     if let Ok(mut g) = THEME_STATE.write() {
         *g = Some(LoadedTheme { globals, sections });
     }
@@ -462,6 +538,10 @@ pub fn parse_palette(s: &str) -> Option<PopupPalette> {
 /// `background-color` / `text-color` / `dim-color` / `highlight-color` /
 /// `accent-color` / `palette` over the `[theme]` globals.
 pub fn section_colors(section: &str) -> PopupColors {
+    // Glass: one look for every section; `[theme]` and `[jira] background-color` etc. do not apply.
+    if is_glass() {
+        return PopupColors::glass_tokens();
+    }
     let Some(t) = theme_state() else { return PopupColors::default() };
     let g = &t.globals;
     let Some(sec) = t.sections.get(section) else { return g.window_colors() };
@@ -474,6 +554,7 @@ pub fn section_colors(section: &str) -> PopupColors {
         highlight: v("highlight-color").unwrap_or(g.group_bg),
         accent: v("accent-color").unwrap_or(g.accent),
         palette: sec.get("palette").and_then(|p| parse_palette(p)).unwrap_or(g.palette),
+        glass: false,
     };
     if v("accent-color").is_some() || !g.has_border {
         c.border = c.outline();
@@ -565,6 +646,9 @@ impl ThemeGlobals {
 
     /// `windowColors(nil)` — no per-window overrides.
     pub fn window_colors(&self) -> PopupColors {
+        if is_glass() {
+            return PopupColors::glass_tokens();
+        }
         let mut c = PopupColors {
             background: self.bar,
             border: self.border,
@@ -573,6 +657,7 @@ impl ThemeGlobals {
             highlight: self.group_bg,
             accent: self.accent,
             palette: self.palette,
+            glass: false,
         };
         if !self.has_border {
             c.border = c.outline();
@@ -1123,5 +1208,72 @@ mod tests {
         assert!((ns.redComponent() - 0x80 as f64 / 255.0).abs() < 1e-6);
         assert!((ns.greenComponent() - 0x40 as f64 / 255.0).abs() < 1e-6);
         assert!((ns.blueComponent() - 0x20 as f64 / 255.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn style_missing_or_bad_is_glass_and_card_is_card() {
+        assert!(style_is_glass(None));
+        assert!(style_is_glass(Some("glass")));
+        assert!(style_is_glass(Some("nonsense")));
+        assert!(style_is_glass(Some("")));
+        assert!(!style_is_glass(Some("card")));
+        assert!(!style_is_glass(Some(" CARD ")));
+    }
+
+    #[test]
+    fn glass_fields_are_opaque_composites_and_fills_are_translucent() {
+        let g = PopupColors::glass_tokens();
+        assert!(g.glass);
+        for (n, c) in [("background", g.background), ("border", g.border), ("text", g.text), ("dim", g.dim), ("highlight", g.highlight), ("accent", g.accent)] {
+            assert_eq!(c.a, 1.0, "{n} must stay opaque for .opaque() / contrast helpers");
+        }
+        assert_eq!(g.text, Rgba::WHITE);
+        // dim = white 74 % over the tint
+        assert!((g.dim.r - (crate::ui::glass::TINT.r * 0.26 + 0.74)).abs() < 1e-9);
+        // the fills views draw are translucent
+        for c in [g.mantle(), g.crust(), g.surface0(), g.surface1()] {
+            assert!(c.a < 1.0 && c.a > 0.0);
+        }
+        // the card look is untouched
+        let card = PopupColors::default();
+        assert!(!card.glass);
+        assert_eq!(card.mantle(), card.base().blended(0.22, Rgba::BLACK));
+        assert_eq!(card.surface0(), card.base().blended(0.09, card.text.opaque()));
+        // text on an accent fill stays solid and readable in glass
+        let on = g.on_accent();
+        assert_eq!(on.a, 1.0);
+        assert!(on.contrast(g.accent_on()) >= 4.5);
+    }
+
+    #[test]
+    fn glass_wins_over_theme_and_section_colours_and_card_keeps_them() {
+        let mut theme = HashMap::new();
+        theme.insert("background".to_string(), "FF0000".to_string());
+        let mut jira = HashMap::new();
+        jira.insert("background-color".to_string(), "00FF00".to_string());
+        let mut sections = HashMap::new();
+        sections.insert("jira".to_string(), jira);
+        sections.insert("confluence".to_string(), HashMap::new());
+        // glass (style missing)
+        install_theme(&theme, sections.clone());
+        assert!(is_glass());
+        assert_eq!(section_colors("jira"), PopupColors::glass_tokens());
+        assert_eq!(section_colors("confluence"), PopupColors::glass_tokens());
+        assert_eq!(PopupThemeDefaults::colors(), PopupColors::glass_tokens());
+        // card: the overrides apply as they always did
+        theme.insert("style".to_string(), "card".to_string());
+        install_theme(&theme, sections);
+        assert!(!is_glass());
+        assert_eq!(HexColor::format_rgb(&section_colors("jira").background), "00FF00");
+        assert_eq!(HexColor::format_rgb(&section_colors("confluence").background), "FF0000");
+        assert!(!section_colors("jira").glass);
+        // photo setting parses from [theme]
+        theme.insert("photo".to_string(), "off".to_string());
+        install_theme(&theme, HashMap::new());
+        assert_eq!(photo_setting(), crate::ui::glass::PhotoSetting::Off);
+        install_theme(&HashMap::new(), HashMap::new());
+        assert_eq!(photo_setting(), crate::ui::glass::PhotoSetting::Rotate);
+        // leave the process the way the other tests expect (no theme installed = card)
+        GLASS.store(false, Ordering::Relaxed);
     }
 }

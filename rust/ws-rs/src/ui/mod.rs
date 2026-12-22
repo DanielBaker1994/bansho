@@ -10,6 +10,9 @@ pub use ks_core::ui::card;
 pub use ks_core::ui::chrome;
 #[cfg(target_os = "macos")]
 pub use ks_core::ui::field;
+pub use ks_core::ui::glass;
+#[cfg(target_os = "macos")]
+pub use ks_core::ui::glass_surface;
 pub mod jira_setup;
 pub use ks_core::ui::list_panel;
 pub use ks_core::ui::menu_kit;

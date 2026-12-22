@@ -52,6 +52,15 @@ vim-mode-badge = true
 
 [theme]
 
+# Liquid Glass (default): every window is blurred see-through violet-navy glass over a photo; the colours
+# below and each view's `background-color` etc. are the "card" look and apply only when style = "card"
+# (picking a colour preset in the header menu writes style = "card"; the menu's "Liquid Glass" writes "glass").
+# style = "glass" | "card"      (missing or anything else = glass)
+# photo = "rotate" | "off" | a file in backgrounds/ | an absolute or ~ path
+#   rotate: a new bundled photo each time the window is shown again; off: the plain aurora; a bad path = rotate.
+style = "glass"
+photo = "rotate"
+
 background = "192330"
 highlight = "2B3B51"
 text = "CDCECF"

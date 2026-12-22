@@ -4,6 +4,9 @@ pub mod card;
 pub mod chrome;
 #[cfg(target_os = "macos")]
 pub mod field;
+pub mod glass;
+#[cfg(target_os = "macos")]
+pub mod glass_surface;
 pub mod list_panel;
 pub mod menu_kit;
 pub mod multi_picker;

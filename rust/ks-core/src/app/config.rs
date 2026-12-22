@@ -784,6 +784,16 @@ pub fn config_value_problem(section: &str, key: &str, value: &str) -> Option<Str
     if value.is_empty() {
         return None;
     }
+    if section == "theme" && key == "style" {
+        return if matches!(value, "glass" | "card") {
+            None
+        } else {
+            Some("expected glass or card".to_string())
+        };
+    }
+    if section == "theme" && key == "photo" {
+        return None; // rotate | off | file name | path; a bad one falls back to rotate
+    }
     if section == "theme" || (section == "app" && (key == "pane-focus-color" || key == "preview-border")) {
         return if hex_color(value).is_none() {
             Some(format!(
