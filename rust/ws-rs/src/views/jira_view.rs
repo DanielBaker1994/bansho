@@ -4448,9 +4448,20 @@ mod appkit {
                 if c.filterable {
                     w += 22.0;
                 }
-                w.ceil()
+                w.max(content_min_width(&c.field) * zoom()).ceil()
             })
             .collect()
+    }
+
+    /// Room for the values of the columns that must stay readable (a ticket key, a title, `NAME (YYYY-MM-DD)`),
+    /// whatever percentage a saved layout gives them.
+    fn content_min_width(field: &str) -> f64 {
+        match field {
+            "key" => 100.0,
+            "title" => 240.0,
+            "releaseLabel" => 190.0,
+            _ => 0.0,
+        }
     }
 
     /// The column frames; with `reserve` each column keeps at least its full

@@ -5344,6 +5344,8 @@ return Some(true)
                 m.group_order = r.group_order;
                 m.group_detail = r.group_detail;
                 m.fold_title = Some("Show {n} more".into());
+                // Release names + dates are long: 50 % wider than the other column filters (440).
+                m.min_width = 660.0;
                 r.options
             } else if labels {
                 let n = opts.len();

@@ -56,6 +56,8 @@ pub struct MultiPickerModel {
     pub group_detail: HashMap<String, String>,
     /// The fold row's title; `{n}` is the hidden count (`foldTitle`).
     pub fold_title: Option<String>,
+    /// The popover is at least this wide (0 = the default width).
+    pub min_width: f64,
     pub expanded: BTreeSet<String>,
     pub query: String,
     pub shown: Vec<PickOption>,

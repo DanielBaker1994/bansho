@@ -351,7 +351,7 @@ pub fn show(
         m.refilter();
     }
     let n = model.borrow().shown.len();
-    let w = if extras.is_empty() { 340.0f64 } else { 440.0 }.max(rect.width);
+    let w = if extras.is_empty() { 340.0f64 } else { 440.0 }.max(rect.width).max(model.borrow().min_width);
     let list_h = (n.clamp(4, 14) as f64) * ROW_H + 4.0;
     let h = 10.0 + 28.0 + 6.0 + list_h + 6.0 + FOOT_H;
     let content = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
