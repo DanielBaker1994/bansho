@@ -110,8 +110,8 @@ define_class!(
         }
 
         #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _dirty: NSRect) {
-            self.draw();
+        fn draw_rect(&self, dirty: NSRect) {
+            self.draw(dirty.origin.y, dirty.origin.y + dirty.size.height);
         }
 
         #[unsafe(method(controlTextDidChange:))]
@@ -199,7 +199,8 @@ impl PickerList {
         self.scrollRectToVisible(ns(Rect::new(0.0, h as f64 * ROW_H, w, ROW_H)));
     }
 
-    fn draw(&self) {
+    /// Draws only the rows that intersect the dirty band `[top, bottom)`.
+    fn draw(&self, top: f64, bottom: f64) {
         let c = self.ivars().colors.get();
         let m = self.ivars().model.borrow();
         let w = self.bounds().size.width;
@@ -212,7 +213,8 @@ impl PickerList {
             style::draw_text_left(&t, Rect::new(10.0, 0.0, w - 20.0, ROW_H), &small, c.dim);
             return;
         }
-        for (i, o) in m.shown.iter().enumerate() {
+        let (first, last) = visible_rows(top, bottom, m.shown.len());
+        for (i, o) in m.shown.iter().enumerate().take(last).skip(first) {
             let band = Rect::new(0.0, i as f64 * ROW_H, w, ROW_H);
             if i == m.highlight {
                 style::fill_rounded(Rect::new(2.0, band.y + 1.0, w - 4.0, ROW_H - 2.0), 5.0, c.highlight);
@@ -240,6 +242,14 @@ impl PickerList {
             }
         }
     }
+}
+
+/// Row range `[first, last)` of a list of `len` rows that intersects the
+/// vertical band `[top, bottom)`, clamped to the list.
+fn visible_rows(top: f64, bottom: f64, len: usize) -> (usize, usize) {
+    let first = ((top / ROW_H).floor().max(0.0) as usize).min(len);
+    let last = ((bottom / ROW_H).ceil().max(0.0) as usize).min(len);
+    (first, last.max(first))
 }
 
 pub struct FooterIvars {

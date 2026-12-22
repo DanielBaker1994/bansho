@@ -2441,12 +2441,24 @@ impl JiraList {
                 *n += 1;
             }
         }
-        order.sort_by(|a, b| {
-            let (ea, eb) = (a == EMPTY_VALUE, b == EMPTY_VALUE);
-            ea.cmp(&eb)
-                .then(counts[b].cmp(&counts[a]))
-                .then_with(|| crate::engines::list_filter::localized_standard_compare(a, b))
-        });
+        if is_release_field(field) {
+            // Newest release date first, then undated values, the blank last.
+            order.sort_by(|a, b| {
+                let (ea, eb) = (a == EMPTY_VALUE, b == EMPTY_VALUE);
+                let (da, db) = (release_date_of(field, a), release_date_of(field, b));
+                ea.cmp(&eb)
+                    .then(da.is_none().cmp(&db.is_none()))
+                    .then_with(|| db.cmp(&da))
+                    .then_with(|| crate::engines::list_filter::localized_standard_compare(a, b))
+            });
+        } else {
+            order.sort_by(|a, b| {
+                let (ea, eb) = (a == EMPTY_VALUE, b == EMPTY_VALUE);
+                ea.cmp(&eb)
+                    .then(counts[b].cmp(&counts[a]))
+                    .then_with(|| crate::engines::list_filter::localized_standard_compare(a, b))
+            });
+        }
         order
             .into_iter()
             .map(|v| {
@@ -3285,11 +3297,119 @@ pub fn issue_labels<'a>(rows: impl IntoIterator<Item = &'a Record>) -> Vec<Strin
 /// `ListSession.emptyValue`: the filter value of a blank cell.
 pub const EMPTY_VALUE: &str = "\u{0}none";
 
+/// The Release columns whose filter values order (and group) by date.
+pub fn is_release_field(field: &str) -> bool {
+    field == "releaseLabel" || field == "releaseDate"
+}
+
+/// `YYYY-MM-DD` of a release filter value: the value itself for
+/// `releaseDate`, the trailing ` (YYYY-MM-DD)` of a `releaseLabel`. `None`
+/// for anything else (undated, odd digits, month outside 1-12). The result
+/// compares chronologically as a string. Byte-based, so never panics on
+/// non-ASCII.
+pub fn release_date_of(field: &str, value: &str) -> Option<String> {
+    let valid = |d: &[u8]| {
+        d.len() == 10
+            && d[4] == b'-'
+            && d[7] == b'-'
+            && d.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+            && matches!(&d[5..7], b"01" | b"02" | b"03" | b"04" | b"05" | b"06" | b"07" | b"08" | b"09" | b"10" | b"11" | b"12")
+    };
+    let b = value.as_bytes();
+    let d = match field {
+        "releaseDate" => b,
+        "releaseLabel" if b.len() >= 13 && b[b.len() - 1] == b')' && b[b.len() - 12] == b'(' && b[b.len() - 13] == b' ' => {
+            &b[b.len() - 11..b.len() - 1]
+        }
+        _ => return None,
+    };
+    if valid(d) {
+        // All bytes are ASCII digits / '-', so this is valid UTF-8.
+        String::from_utf8(d.to_vec()).ok()
+    } else {
+        None
+    }
+}
+
 /// `ListSession.personFields`.
 pub const PERSON_FIELDS: &[&str] = &["assignee", "reporter", "creator"];
 
 /// `ListSession.multiValued`: fields whose cell is a comma list.
 pub const MULTI_VALUED: &[&str] = &["labels", "release", "releaseLabel", "releaseDate", "components", "fixVersions"];
+
+/// `YYYY-MM-DD` → "December 2026".
+fn month_name(date: &str) -> String {
+    const M: [&str; 12] =
+        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let m: usize = date.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(1);
+    format!("{} {}", M[m.clamp(1, 12) - 1], &date[..4])
+}
+
+/// A release filter picker, grouped and folded (see [`release_picker_options`]).
+#[derive(Debug, Default)]
+pub struct ReleasePick {
+    pub options: Vec<ks_core::ui::multi_picker::PickOption>,
+    pub group_order: Vec<String>,
+    pub group_detail: std::collections::HashMap<String, String>,
+}
+
+/// Group a release column's date-ordered [`FilterOption`]s by month for the
+/// filter picker. Only the first `TOP_N` stay visible, but a month is never
+/// split at the cut: a later dated value whose month is already a shown group
+/// stays in it (not folded), so ticking a month header selects every release
+/// of that month. Other later dated values go to "Older" (their month in
+/// `detail`), later undated ones to "No date", both `unused` so each folds
+/// behind one row. At most `TOP_N + 5` options never fold. [`EMPTY_VALUE`] stays ungrouped, last and unfolded.
+pub fn release_picker_options(field: &str, opts: Vec<FilterOption>) -> ReleasePick {
+    use ks_core::ui::multi_picker::{PickOption, TOP_N};
+    const OLDER: &str = "Older";
+    const NO_DATE: &str = "No date";
+    let fold = opts.len() > TOP_N + 5;
+    let rows = |n: usize| format!("{n} row{}", if n == 1 { "" } else { "s" });
+    let mut out = ReleasePick::default();
+    let mut months: Vec<String> = Vec::new();
+    let (mut has_nodate, mut has_older) = (false, false);
+    let mut per_group: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut pos = 0usize;
+    for o in opts {
+        if o.id == EMPTY_VALUE {
+            out.options.push(PickOption { id: o.id, title: o.title, detail: rows(o.count), group: String::new(), unused: false });
+            continue;
+        }
+        let past = fold && pos >= TOP_N;
+        pos += 1;
+        let (group, detail) = match release_date_of(field, &o.id) {
+            Some(d) if past && !months.contains(&month_name(&d)) => {
+                has_older = true;
+                (OLDER.to_string(), format!("{} · {}", month_name(&d), rows(o.count)))
+            }
+            Some(d) => {
+                let g = month_name(&d);
+                if !months.contains(&g) {
+                    months.push(g.clone());
+                }
+                (g, rows(o.count))
+            }
+            None => {
+                has_nodate = true;
+                (NO_DATE.to_string(), rows(o.count))
+            }
+        };
+        *per_group.entry(group.clone()).or_default() += 1;
+        let unused = group == OLDER || (past && group == NO_DATE);
+        out.options.push(PickOption { id: o.id, title: o.title, detail, group, unused });
+    }
+    out.group_order = months;
+    if has_nodate {
+        out.group_order.push(NO_DATE.into());
+    }
+    if has_older {
+        out.group_order.push(OLDER.into());
+    }
+    let noun = if field == "releaseDate" { "date" } else { "release" };
+    out.group_detail = per_group.into_iter().map(|(g, n)| (g, format!("{n} {noun}{}", if n == 1 { "" } else { "s" }))).collect();
+    out
+}
 
 /// One row of a column's filter picker (`JiraMultiPicker.Option`).
 #[derive(Clone, Debug, PartialEq)]
@@ -5601,6 +5721,157 @@ mod tests {
         // Multi-valued cells count once per value.
         let lb: Vec<(String, usize)> = l.filter_options("labels").into_iter().map(|o| (o.title, o.count)).collect();
         assert_eq!(lb, vec![("bug".into(), 2), ("ui".into(), 2), ("(empty)".into(), 2)]);
+    }
+
+    fn release_list(field: &str, vals: &[&str]) -> JiraList {
+        let mut l = JiraList::default();
+        l.columns = vec![col("key", 20.0), col(field, 20.0)];
+        for (i, v) in vals.iter().enumerate() {
+            let mut r = Record::new();
+            r.insert("key".into(), format!("A-{i}"));
+            r.insert(field.into(), (*v).into());
+            l.all.push(r);
+        }
+        l.refilter();
+        l
+    }
+
+    fn ids(o: &[FilterOption]) -> Vec<&str> {
+        o.iter().map(|o| o.id.as_str()).collect()
+    }
+
+    #[test]
+    fn release_date_parsing_is_strict_and_never_panics() {
+        assert_eq!(release_date_of("releaseDate", "2026-12-01").as_deref(), Some("2026-12-01"));
+        assert_eq!(release_date_of("releaseLabel", "R1 (2026-12-01)").as_deref(), Some("2026-12-01"));
+        for bad in ["1.0 (beta)", "é (2026-13-01)", "é (2026-00-01)", "x (2026-1a-01)", "(2026-12-01)", "", "é", "ééééééééééééé"] {
+            assert_eq!(release_date_of("releaseLabel", bad), None, "{bad}");
+        }
+        assert_eq!(release_date_of("releaseDate", "2026-13-01"), None);
+        assert_eq!(release_date_of("releaseDate", "é2026-12-0"), None);
+        assert_eq!(release_date_of("status", "2026-12-01"), None);
+    }
+
+    #[test]
+    fn release_filter_options_order_by_date_then_undated_then_empty() {
+        let l = release_list(
+            "releaseLabel",
+            &["B (2026-01-05)", "1.0 (beta)", "", "A (2026-01-05)", "C (2026-03-01)", "é (2026-13-01)", "1.0 (beta)"],
+        );
+        let o = l.filter_options("releaseLabel");
+        assert_eq!(ids(&o), vec!["C (2026-03-01)", "A (2026-01-05)", "B (2026-01-05)", "1.0 (beta)", "é (2026-13-01)", EMPTY_VALUE]);
+        let l = release_list("releaseDate", &["2026-01-05", "", "2026-03-01", "soon", "2026-01-05"]);
+        assert_eq!(ids(&l.filter_options("releaseDate")), vec!["2026-03-01", "2026-01-05", "soon", EMPTY_VALUE]);
+        // Other fields keep the row-count order.
+        let l = release_list("assignee", &["x", "y", "y"]);
+        assert_eq!(ids(&l.filter_options("assignee")), vec!["y", "x"]);
+    }
+
+    fn big_release_model() -> (ks_core::ui::multi_picker::MultiPickerModel, Vec<String>) {
+        use ks_core::ui::multi_picker::MultiPickerModel;
+        // 782 releases, one per ~week back from 2026-12 plus 2 undated and a blank.
+        let mut vals: Vec<String> = Vec::new();
+        for i in 0..780 {
+            let days = 1 + i * 7;
+            let (y, m, d) = (2026 - (days / 360) as i32, 12 - ((days % 360) / 30) as u32, 1 + ((days % 30) % 28) as u32);
+            vals.push(format!("R{i} ({y}-{m:02}-{d:02})"));
+        }
+        vals.push("1.0 (beta)".into());
+        vals.push("nightly".into());
+        vals.push(String::new());
+        let refs: Vec<&str> = vals.iter().map(|s| s.as_str()).collect();
+        let l = release_list("releaseLabel", &refs);
+        let r = release_picker_options("releaseLabel", l.filter_options("releaseLabel"));
+        let mut m = MultiPickerModel::new("release", None);
+        m.group_order = r.group_order;
+        m.group_detail = r.group_detail;
+        m.fold_title = Some("Show {n} more".into());
+        m.set_options(r.options);
+        (m, vals)
+    }
+
+    #[test]
+    fn release_picker_folds_782_releases_and_selects_by_month() {
+        use ks_core::ui::multi_picker::{GROUP_PREFIX, MORE_PREFIX};
+        let (mut m, _) = big_release_model();
+        assert_eq!(m.options.len(), 783);
+        let shown = m.options.iter().filter(|o| !o.unused).count() - 1;
+        assert!(shown >= 50, "at least 50 shown (+ the blank), whole months: {shown}");
+        let shown_months: std::collections::HashSet<String> =
+            m.options.iter().filter(|o| !o.unused && !o.group.is_empty()).map(|o| o.group.clone()).collect();
+        for o in m.options.iter().filter(|o| o.group == "Older") {
+            let month = o.detail.split(" · ").next().unwrap();
+            assert!(!shown_months.contains(month), "{month} is split at the cut");
+        }
+        let first = m.shown.iter().position(|o| o.id.starts_with(GROUP_PREFIX)).unwrap();
+        assert_eq!(m.shown[first].title, "December 2026");
+        assert_eq!(m.shown[first].detail.split(' ').nth(1), Some("releases").or(Some("release")));
+        let folds: Vec<&str> = m.shown.iter().filter(|o| o.id.starts_with(MORE_PREFIX)).map(|o| o.title.as_str()).collect();
+        assert_eq!(folds.len(), 2, "Older + No date");
+        assert!(folds.iter().all(|t| t.starts_with("Show ") && t.ends_with(" more")));
+        assert_eq!(m.shown.last().unwrap().id, EMPTY_VALUE);
+        // Ticking a month header selects exactly that month's options.
+        let month_rows: Vec<String> = m.options.iter().filter(|o| o.group == "December 2026").map(|o| o.id.clone()).collect();
+        assert!(!month_rows.is_empty());
+        assert!(m.toggle(first));
+        let mut got = m.selected.clone();
+        got.sort();
+        let mut want = month_rows;
+        want.sort();
+        assert_eq!(got, want);
+        // Search finds an older release by month; the picked one stays visible when folded.
+        let older = m.options.iter().find(|o| o.group == "Older").unwrap().clone();
+        m.clear();
+        m.query = older.detail.split(" · ").next().unwrap().to_lowercase();
+        m.refilter();
+        assert!(m.shown.iter().any(|o| o.id == older.id), "search by '{}'", m.query);
+        m.query.clear();
+        m.refilter();
+        assert!(!m.shown.iter().any(|o| o.id == older.id), "folded again");
+        m.set(vec![older.id.clone()], false);
+        assert!(m.shown.iter().any(|o| o.id == older.id), "a picked older release stays visible");
+    }
+
+    #[test]
+    fn release_cut_mid_month_keeps_the_whole_month() {
+        use ks_core::ui::multi_picker::{MultiPickerModel, GROUP_PREFIX};
+        // 48 single-release months-ish: 48 distinct days in 2026-12..., then 10 more in
+        // 2025-06 straddling index 50, then older months.
+        let mut vals: Vec<String> = (0..48).map(|i| format!("N{i} (2026-{:02}-{:02})", 1 + i / 28 % 12, 1 + i % 28)).collect();
+        vals.extend((0..10).map(|i| format!("M{i} (2025-06-{:02})", 1 + i)));
+        vals.extend((0..10).map(|i| format!("O{i} (2024-0{}-01)", 1 + i % 9)));
+        let refs: Vec<&str> = vals.iter().map(|s| s.as_str()).collect();
+        let l = release_list("releaseLabel", &refs);
+        let r = release_picker_options("releaseLabel", l.filter_options("releaseLabel"));
+        let june: Vec<_> = r.options.iter().filter(|o| o.group == "June 2025").collect();
+        assert_eq!(june.len(), 10);
+        assert!(june.iter().all(|o| !o.unused));
+        assert!(r.options.iter().filter(|o| o.group == "Older").all(|o| !o.detail.starts_with("June 2025")));
+        let mut m = MultiPickerModel::new("release", None);
+        m.group_order = r.group_order;
+        m.group_detail = r.group_detail;
+        m.fold_title = Some("Show {n} more".into());
+        m.set_options(r.options);
+        let h = m.shown.iter().position(|o| o.id == format!("{GROUP_PREFIX}June 2025")).unwrap();
+        assert!(m.toggle(h));
+        let mut got = m.selected.clone();
+        got.sort();
+        let mut want: Vec<String> = (0..10).map(|i| format!("M{i} (2025-06-{:02})", 1 + i)).collect();
+        want.sort();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn small_release_lists_do_not_fold() {
+        let vals: Vec<String> = (0..55).map(|i| format!("R{i} (2026-{:02}-01)", 1 + i % 12)).collect();
+        let refs: Vec<&str> = vals.iter().map(|s| s.as_str()).collect();
+        let l = release_list("releaseLabel", &refs);
+        let r = release_picker_options("releaseLabel", l.filter_options("releaseLabel"));
+        assert_eq!(r.options.len(), 55);
+        assert!(r.options.iter().all(|o| !o.unused && o.group != "Older"));
+        let r = release_picker_options("releaseDate", release_list("releaseDate", &["2026-01-01", "x"]).filter_options("releaseDate"));
+        assert_eq!(r.group_order, vec!["January 2026", "No date"]);
+        assert_eq!(r.group_detail["No date"], "1 date");
     }
 
     #[test]

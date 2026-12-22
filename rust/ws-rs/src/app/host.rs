@@ -5195,10 +5195,14 @@ return Some(true)
             let view = self.ivars().state.borrow().as_ref().and_then(|st| st.jira.as_ref().map(|(_, v)| v.clone()));
             let Some(view) = view else { return };
             let Some((anchor, rect)) = view.filter_anchor(col) else { return };
-            let Some(Some((c, opts, picked))) = self.jira_surface(|l| {
+            let Some(Some((c, opts, picked, release))) = self.jira_surface(|l| {
                 l.refresh_directory();
                 let c = l.columns.get(col)?.clone();
                 let picked: Vec<String> = l.col_filters.get(&c.field).map(|s| s.iter().cloned().collect()).unwrap_or_default();
+                if crate::views::jira_view::is_release_field(&c.field) {
+                    let r = crate::views::jira_view::release_picker_options(&c.field, l.filter_options(&c.field));
+                    return Some((c, Vec::new(), picked, Some(r)));
+                }
                 let opts: Vec<PickOption> = l
                     .filter_options(&c.field)
                     .into_iter()
@@ -5212,7 +5216,7 @@ return Some(true)
                         PickOption { id: o.id, title: o.title, detail: rows, group, unused: false }
                     })
                     .collect();
-                Some((c, opts, picked))
+                Some((c, opts, picked, None))
             }) else {
                 return;
             };
@@ -5227,7 +5231,12 @@ return Some(true)
                 m.group_detail = rows.into_iter().map(|(g, n)| (g, format!("{n} row{}", if n == 1 { "" } else { "s" }))).collect();
             }
             let labels = c.field == "labels";
-            let opts = if labels {
+            let opts = if let Some(r) = release {
+                m.group_order = r.group_order;
+                m.group_detail = r.group_detail;
+                m.fold_title = Some("Show {n} more".into());
+                r.options
+            } else if labels {
                 let n = opts.len();
                 m.fold_title = Some(format!("Show all {n} labels"));
                 fold_tail(opts)
