@@ -13,10 +13,10 @@ use super::theme::Rgba;
 
 /// Violet-navy tint `#12102A`.
 pub const TINT: Rgba = Rgba::new(0x12 as f64 / 255.0, 0x10 as f64 / 255.0, 0x2A as f64 / 255.0, 1.0);
-/// Tint opacity without a photo. The mockup's 0.5 gives white text only 3.5:1 over a white page.
 /// An in-window overlay (shortcuts sheet, action picker) over the window's own glass: near opaque, or the list
 /// behind it shows through as ghost text.
 pub const OVERLAY_OPACITY: f64 = 0.97;
+/// Tint opacity without a photo. The mockup's 0.5 gives white text only 3.5:1 over a white page.
 pub const TINT_OPACITY: f64 = 0.90;
 /// The tint over a photo (the photo layer is opaque, the scrim sets the contrast).
 pub const PHOTO_TINT_OPACITY: f64 = 0.18;

@@ -375,8 +375,15 @@ mod appkit {
         let font: Option<Retained<NSFont>> = unsafe {
             objc2::msg_send![<NSFont as objc2::ClassType>::class(), monospacedSystemFontOfSize: size, weight: weight]
         };
-        font.or_else(|| NSFont::userFixedPitchFontOfSize(size))
-            .unwrap_or_else(|| NSFont::systemFontOfSize_weight(size, weight))
+        font.or_else(|| {
+            // Never silent: one line per process (the call sites run constantly).
+            static LOGGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                crate::app::logging::ws_log("mono font fallback: monospacedSystemFontOfSize returned nil");
+            }
+            NSFont::userFixedPitchFontOfSize(size)
+        })
+        .unwrap_or_else(|| NSFont::systemFontOfSize_weight(size, weight))
     }
 
     pub fn mono_font(size: f64, w: Weight) -> Retained<NSFont> {

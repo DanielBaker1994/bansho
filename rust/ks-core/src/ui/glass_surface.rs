@@ -619,9 +619,32 @@ fn image_from_rgba(px: &[u8], w: usize, h: usize) -> Option<Retained<NSImage>> {
 
 // ---- decoding, blurring, measuring (background thread; no AppKit views) -----------------------------
 
+/// Decode with ImageIO (`CGImageSource`, documented thread-safe): this runs on the photo worker thread, so it
+/// must touch no AppKit class (NSImage / CGImageForProposedRect initialise AppKit state, fonts included).
 fn load_cg(path: &str) -> Option<Retained<CGImage>> {
-    let img = style::image_file(path)?;
-    unsafe { img.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None) }
+    use std::ffi::c_void;
+    #[link(name = "ImageIO", kind = "framework")]
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFURLCreateFromFileSystemRepresentation(a: *const c_void, buf: *const u8, len: isize, dir: u8) -> *const c_void;
+        fn CGImageSourceCreateWithURL(url: *const c_void, opts: *const c_void) -> *const c_void;
+        fn CGImageSourceCreateImageAtIndex(src: *const c_void, i: usize, opts: *const c_void) -> *mut CGImage;
+        fn CFRelease(p: *const c_void);
+    }
+    unsafe {
+        let url = CFURLCreateFromFileSystemRepresentation(std::ptr::null(), path.as_ptr(), path.len() as isize, 0);
+        if url.is_null() {
+            return None;
+        }
+        let src = CGImageSourceCreateWithURL(url, std::ptr::null());
+        CFRelease(url);
+        if src.is_null() {
+            return None;
+        }
+        let img = CGImageSourceCreateImageAtIndex(src, 0, std::ptr::null());
+        CFRelease(src);
+        Retained::from_raw(img)
+    }
 }
 
 /// Draw `cg` into a fresh RGBA buffer of `w x h` (premultiplied, sRGB-ish device RGB).
