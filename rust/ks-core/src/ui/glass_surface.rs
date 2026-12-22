@@ -351,7 +351,7 @@ pub fn edge_view(mtm: MainThreadMarker, bounds: NSRect, radius: f64) -> Retained
 pub fn draw_flat(r: Rect, radius: f64) {
     NSGraphicsContext::saveGraphicsState_class();
     objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(style::ns(r), radius, radius).addClip();
-    style::fill_rect(r, glass::TINT.with_alpha(glass::TINT_OPACITY));
+    style::fill_rect(r, glass::TINT.with_alpha(glass::OVERLAY_OPACITY));
     draw_aurora(r);
     NSGraphicsContext::restoreGraphicsState_class();
     style::stroke_rounded(r, radius, 1.0, Rgba::WHITE.with_alpha(glass::PANEL_BORDER_ALPHA));
@@ -360,7 +360,7 @@ pub fn draw_flat(r: Rect, radius: f64) {
 
 /// A layer-backed overlay card: the tint as the layer fill, a 1 px white 20 % border and the radius.
 pub fn style_layer(layer: &objc2_quartz_core::CALayer, radius: f64) {
-    layer.setBackgroundColor(Some(&glass::TINT.with_alpha(glass::TINT_OPACITY).to_nscolor().CGColor()));
+    layer.setBackgroundColor(Some(&glass::TINT.with_alpha(glass::OVERLAY_OPACITY).to_nscolor().CGColor()));
     layer.setBorderColor(Some(&Rgba::WHITE.with_alpha(glass::PANEL_BORDER_ALPHA).to_nscolor().CGColor()));
     layer.setBorderWidth(1.0);
     layer.setCornerRadius(radius);

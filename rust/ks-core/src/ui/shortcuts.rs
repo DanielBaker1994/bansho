@@ -218,8 +218,13 @@ mod appkit {
                         let (pw, ph) = style::text_size(part, &cap_font);
                         let cap = NSRect::new(NSPoint::new(x, cap_y), NSSize::new(pw + 12.0, cap_h));
                         let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(cap, 5.0, 5.0);
-                        c.mantle().to_nscolor().setFill();
-                        path.fill();
+                        // Glass: the white 12 % badge (radius 8 within the cap height); card: the mantle fill as before.
+                        if c.glass {
+                            style::fill_badge(style::rect_of(cap), &c, 5.0, c.mantle());
+                        } else {
+                            c.mantle().to_nscolor().setFill();
+                            path.fill();
+                        }
                         c.hairline().to_nscolor().setStroke();
                         path.setLineWidth(1.0);
                         path.stroke();

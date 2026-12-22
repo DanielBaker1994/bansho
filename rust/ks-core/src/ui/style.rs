@@ -368,8 +368,19 @@ mod appkit {
         NSFont::systemFontOfSize_weight(size, weight_value(w))
     }
 
+    /// The monospaced system font. `+monospacedSystemFontOfSize:weight:` can return nil (font service
+    /// trouble, low disk) and the generated binding panics on that: ask for an Option and fall back to the
+    /// user fixed-pitch font, then to the system font. EVERY mono-font call goes through here.
+    pub fn mono_font_weight(size: f64, weight: NSFontWeight) -> Retained<NSFont> {
+        let font: Option<Retained<NSFont>> = unsafe {
+            objc2::msg_send![<NSFont as objc2::ClassType>::class(), monospacedSystemFontOfSize: size, weight: weight]
+        };
+        font.or_else(|| NSFont::userFixedPitchFontOfSize(size))
+            .unwrap_or_else(|| NSFont::systemFontOfSize_weight(size, weight))
+    }
+
     pub fn mono_font(size: f64, w: Weight) -> Retained<NSFont> {
-        NSFont::monospacedSystemFontOfSize_weight(size, weight_value(w))
+        mono_font_weight(size, weight_value(w))
     }
 
     /// `ButtonStyle.font(_:_:)`.

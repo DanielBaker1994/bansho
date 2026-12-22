@@ -153,6 +153,8 @@ cmd_start() {
     # `open` hands the app launchd's PATH, so a Python outside it (the test VM's)
     # must be named explicitly.
     [ -n "${WS_PYTHON:-}" ] && envs+=("WS_PYTHON=$WS_PYTHON")
+    # A panic backtrace for the windowed app (`open` does not pass the caller's environment on).
+    [ -n "${RUST_BACKTRACE:-}" ] && envs+=("RUST_BACKTRACE=$RUST_BACKTRACE")
     if [ "$gui" = 1 ]; then
         [ -d "$APP" ] || die "missing $APP (run make once)"
         local oargs=() e

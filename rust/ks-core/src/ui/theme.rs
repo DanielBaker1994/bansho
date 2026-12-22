@@ -366,11 +366,19 @@ impl PopupColors {
             PopupTone::Dim => self.dim,
             PopupTone::Accent => self.accent_on(),
             PopupTone::Accent2 => self.readable(self.palette.accent2, 3.0),
+            PopupTone::Success if self.glass => crate::ui::glass::SUCCESS_TEXT,
             PopupTone::Success => self.readable(self.palette.success, 3.0),
             PopupTone::Warning => self.readable(self.palette.warning, 3.0),
+            // Glass: danger as TEXT is the light red (the dark `danger` is for icons / borders: `danger_mark`).
+            PopupTone::Danger if self.glass => crate::ui::glass::REMOVED_TEXT,
             PopupTone::Danger => self.readable(self.palette.danger, 3.0),
             PopupTone::Info => self.readable(self.palette.info, 3.0),
         }
+    }
+
+    /// The danger colour for icons, dots and borders (never text): `tone(Danger)` in card style.
+    pub fn danger_mark(&self) -> Rgba {
+        self.readable(self.palette.danger, 3.0)
     }
 
     pub fn over(&self, top: Rgba, alpha: f64, bottom: Rgba) -> Rgba {
@@ -1085,6 +1093,14 @@ mod tests {
         assert_eq!(c.mantle(), c.base().blended(0.22 * 0.35, c.text.opaque()));
         assert_eq!(c.crust(), c.base().blended(0.42 * 0.35, c.text.opaque()));
         assert_eq!(c.hairline().a, 0.12);
+    }
+
+    #[test]
+    fn glass_text_tones_are_the_light_ones() {
+        let g = PopupColors::glass_tokens();
+        assert_eq!(g.tone(PopupTone::Danger), crate::ui::glass::REMOVED_TEXT);
+        assert_eq!(g.tone(PopupTone::Success), crate::ui::glass::SUCCESS_TEXT);
+        assert_eq!(g.danger_mark(), g.readable(g.palette.danger, 3.0));
     }
 
     #[test]

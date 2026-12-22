@@ -614,7 +614,7 @@ mod appkit {
             let colors = &self.colors();
             let dot = close.inset_by(3.0, 3.0);
             let x_color = if self.ivars().close_hovered.get() {
-                let danger = colors.tone(PopupTone::Danger);
+                let danger = colors.danger_mark();
                 danger.to_nscolor().setFill();
                 NSBezierPath::bezierPathWithOvalInRect(to_nsrect(dot)).fill();
                 colors.readable(colors.crust(), 3.0)

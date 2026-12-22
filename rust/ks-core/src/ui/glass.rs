@@ -14,6 +14,9 @@ use super::theme::Rgba;
 /// Violet-navy tint `#12102A`.
 pub const TINT: Rgba = Rgba::new(0x12 as f64 / 255.0, 0x10 as f64 / 255.0, 0x2A as f64 / 255.0, 1.0);
 /// Tint opacity without a photo. The mockup's 0.5 gives white text only 3.5:1 over a white page.
+/// An in-window overlay (shortcuts sheet, action picker) over the window's own glass: near opaque, or the list
+/// behind it shows through as ghost text.
+pub const OVERLAY_OPACITY: f64 = 0.97;
 pub const TINT_OPACITY: f64 = 0.90;
 /// The tint over a photo (the photo layer is opaque, the scrim sets the contrast).
 pub const PHOTO_TINT_OPACITY: f64 = 0.18;
@@ -36,6 +39,8 @@ pub const SECTION_ALPHA: f64 = 0.62;
 pub const ACCENT: Rgba = Rgba::new(0x7F as f64 / 255.0, 0xE0 as f64 / 255.0, 1.0, 1.0);
 pub const ACCENT2: Rgba = Rgba::new(0xB1 as f64 / 255.0, 0x8C as f64 / 255.0, 1.0, 1.0);
 pub const SUCCESS: Rgba = Rgba::new(0x81 as f64 / 255.0, 0xB2 as f64 / 255.0, 0x9A as f64 / 255.0, 1.0);
+/// Success as TEXT (`#9ACCB0`): the `success` token is too dim on the selected row (3.6:1); this holds 4.5:1 there.
+pub const SUCCESS_TEXT: Rgba = Rgba::new(0x9A as f64 / 255.0, 0xCC as f64 / 255.0, 0xB0 as f64 / 255.0, 1.0);
 pub const WARNING: Rgba = Rgba::new(1.0, 0xC4 as f64 / 255.0, 0x6B as f64 / 255.0, 1.0);
 pub const DANGER: Rgba = Rgba::new(0xC9 as f64 / 255.0, 0x4F as f64 / 255.0, 0x6D as f64 / 255.0, 1.0);
 pub const INFO: Rgba = Rgba::new(0x63 as f64 / 255.0, 0xCD as f64 / 255.0, 0xCF as f64 / 255.0, 1.0);
@@ -117,13 +122,24 @@ fn pairs_over(backdrop_name: &str, backdrop: Rgba, tint_alpha: f64) -> Vec<Pair>
         out.push(Pair { name: format!("text on {bg_name}{sfx}"), fg: TEXT, bg: *b });
         out.push(Pair { name: format!("dim on {bg_name}{sfx}"), fg: over(TEXT, DIM_ALPHA, *b), bg: *b });
     }
-    let (_, bg) = surf[0];
-    let (_, hi) = surf[1];
-    for (n, c) in [("accent", ACCENT), ("accent2", ACCENT2), ("success", SUCCESS), ("warning", WARNING), ("info", INFO)] {
-        out.push(Pair { name: format!("{n} on background{sfx}"), fg: c, bg });
+    // Coloured TEXT (the app draws success / warning / danger text with these, danger as REMOVED_TEXT):
+    // on the panel, the selected row, the header and the inner wells.
+    for (bg_name, b) in &surf {
+        for (n, c) in [
+            ("accent", ACCENT),
+            ("accent2", ACCENT2),
+            ("success text", SUCCESS_TEXT),
+            ("warning", WARNING),
+            ("info", INFO),
+            ("danger text", REMOVED_TEXT),
+        ] {
+            // accent2 is a decoration colour (never selected-row text): panel only.
+            if n == "accent2" && *bg_name != "background" {
+                continue;
+            }
+            out.push(Pair { name: format!("{n} on {bg_name}{sfx}"), fg: c, bg: *b });
+        }
     }
-    out.push(Pair { name: format!("removed on background{sfx}"), fg: REMOVED_TEXT, bg });
-    out.push(Pair { name: format!("removed on highlight{sfx}"), fg: REMOVED_TEXT, bg: hi });
     out
 }
 

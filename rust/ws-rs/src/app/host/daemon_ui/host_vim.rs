@@ -668,7 +668,7 @@ define_class!(
             let r = crate::ui::chrome::Rect::new(0.5, 0.5, b.size.width - 1.0, b.size.height - 1.0);
             style::fill_rounded(r, 6.0, c.background.blended(0.12, c.text).with_alpha(0.97));
             style::stroke_rounded(r, 6.0, 1.0, crate::panes::pane_nav::RingStyle::default().rgba());
-            let font = NSFont::monospacedSystemFontOfSize_weight(12.0, unsafe { objc2_app_kit::NSFontWeightRegular });
+            let font = crate::ui::style::mono_font_weight(12.0, unsafe { objc2_app_kit::NSFontWeightRegular });
             let lead = if self.ivars().back { "?" } else { "/" };
             let q = self.ivars().query.borrow().clone();
             let (lw, h) = style::text_size(lead, &font);

@@ -991,10 +991,10 @@ mod appkit {
                 if show_close {
                     let hc = hover_close == Some(i);
                     if hc {
-                        c.tone(PopupTone::Danger).with_alpha(0.22).to_nscolor().setFill();
+                        c.danger_mark().with_alpha(0.22).to_nscolor().setFill();
                         NSBezierPath::bezierPathWithOvalInRect(style::ns(close)).fill();
                     }
-                    style::cross(close, if hc { c.tone(PopupTone::Danger) } else { c.dim }, 3.0);
+                    style::cross(close, if hc { c.danger_mark() } else { c.dim }, 3.0);
                 }
             }
             if self.key_focused() {
@@ -1005,7 +1005,8 @@ mod appkit {
                     // `drawCursor`: the pane ring color, a touch stronger.
                     let ring = crate::panes::pane_nav::RingStyle::default().rgba();
                     let a = (ring.a + 0.25).min(1.0);
-                    style::stroke_rounded(r.inset_by(0.5, 0.5), radius, 1.0, ring.with_alpha(a));
+                    let well = r.inset_by(0.5, 0.5);
+                    style::stroke_rounded(well, style::row_radius(&c, radius, well.height), 1.0, ring.with_alpha(a));
                 }
             }
             NSGraphicsContext::restoreGraphicsState_class();

@@ -889,7 +889,7 @@ mod appkit {
     use std::cell::{Cell, RefCell};
 
     fn badge_font() -> Retained<NSFont> {
-        NSFont::monospacedSystemFontOfSize_weight(BADGE_FONT_SIZE, unsafe { NSFontWeightSemibold })
+        crate::ui::style::mono_font_weight(BADGE_FONT_SIZE, unsafe { NSFontWeightSemibold })
     }
 
     /// `[.font: font, .foregroundColor: color]` as an attribute dictionary.

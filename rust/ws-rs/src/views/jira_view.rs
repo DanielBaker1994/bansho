@@ -4922,8 +4922,8 @@ mod appkit {
         m.insert("text".into(), css(c.text));
         m.insert("dim".into(), css(c.dim));
         m.insert("accent".into(), css(c.accent));
-        m.insert("done".into(), css(c.palette.success));
-        m.insert("hot".into(), css(c.palette.danger));
+        m.insert("done".into(), css(c.tone(PopupTone::Success)));
+        m.insert("hot".into(), css(c.tone(PopupTone::Danger)));
         m.insert("col".into(), rgba(c.text, 0.045));
         m.insert("card".into(), rgba(c.text, 0.07));
         m.insert("cardHover".into(), rgba(c.text, 0.11));

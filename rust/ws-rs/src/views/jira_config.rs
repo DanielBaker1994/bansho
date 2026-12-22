@@ -1378,7 +1378,7 @@ mod appkit {
             } else {
                 for (name, path) in &paths {
                     let l = NSTextField::labelWithString(&NSString::from_str(&format!("{name}  {path}")), mtm);
-                    l.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(11.0, 0.0)));
+                    l.setFont(Some(&crate::ui::style::mono_font_weight(11.0, 0.0)));
                     l.setTextColor(Some(&colors.dim.to_nscolor()));
                     l.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
                     l.setFrame(rect(PAD + 4.0, y, doc_w - PAD * 2.0, LINE_H));

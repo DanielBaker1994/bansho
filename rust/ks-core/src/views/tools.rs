@@ -462,10 +462,10 @@ impl ToolPanel {
             text.setInsertionPointColor(Some(&colors.accent_on().to_nscolor()));
             let size = 13.0;
             let font = if self.spec.font.is_empty() {
-                NSFont::monospacedSystemFontOfSize_weight(size, unsafe { objc2_app_kit::NSFontWeightRegular })
+                crate::ui::style::mono_font_weight(size, unsafe { objc2_app_kit::NSFontWeightRegular })
             } else {
                 NSFont::fontWithName_size(&NSString::from_str(&self.spec.font), size).unwrap_or_else(|| {
-                    NSFont::monospacedSystemFontOfSize_weight(size, unsafe { objc2_app_kit::NSFontWeightRegular })
+                    crate::ui::style::mono_font_weight(size, unsafe { objc2_app_kit::NSFontWeightRegular })
                 })
             };
             text.setFont(Some(&font));
