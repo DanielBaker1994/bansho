@@ -1255,8 +1255,10 @@ pub fn apply_override(base: &str) -> String {
         }
     }
     // Helper not up yet: use the repo text, and don't memoise.
+    // The codec is not up yet at launch (first read = the theme!): lay the override on with the pure scan
+    // so `[theme] style`/`photo` from the override count from the first frame; not memoised.
     let Some(text) = merge_override(base, &over) else {
-        return base.to_string();
+        return merge_override_pure(base, &over);
     };
     *memo.lock().unwrap() = Some((base.to_string(), over, text.clone()));
     text

@@ -213,7 +213,7 @@ pub fn pick(
     custom_readable: &dyn Fn(&str) -> bool,
     random: &mut dyn FnMut(usize) -> usize,
 ) -> Choice {
-    let mut rotated = |random: &mut dyn FnMut(usize) -> usize| {
+    let rotated = |random: &mut dyn FnMut(usize) -> usize| {
         rotate(bundled, last, average_scrim, random).map(Choice::Bundled).unwrap_or(Choice::None)
     };
     match photo {

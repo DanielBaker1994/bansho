@@ -283,6 +283,16 @@ impl PopupColors {
         self.deeper(0.22)
     }
 
+    /// `mantle()` for a card-style fill drawn at `card_alpha`; in glass the strip keeps its own glass alpha
+    /// (a `.with_alpha(0.7)` on the translucent mantle would turn the well near-black).
+    pub fn mantle_a(&self, card_alpha: f64) -> Rgba {
+        if self.glass {
+            self.mantle()
+        } else {
+            self.mantle().with_alpha(card_alpha)
+        }
+    }
+
     /// Glass: black 30 %.
     pub fn crust(&self) -> Rgba {
         if self.glass {
@@ -443,9 +453,10 @@ pub fn install_theme(theme: &HashMap<String, String>, sections: HashMap<String, 
         .filter_map(|(k, v)| HexColor::parse(v.trim()).map(|c| (k.to_lowercase(), c)))
         .collect();
     let globals = ThemeGlobals::from_overrides(&map);
-    GLASS.store(style_is_glass(theme.get("style").map(String::as_str)), Ordering::Relaxed);
+    let unq = |k: &str| theme.get(k).map(|v| v.trim().trim_matches('"').trim().to_string());
+    GLASS.store(style_is_glass(unq("style").as_deref()), Ordering::Relaxed);
     if let Ok(mut p) = PHOTO.write() {
-        *p = Some(crate::ui::glass::PhotoSetting::parse(theme.get("photo").map(String::as_str)));
+        *p = Some(crate::ui::glass::PhotoSetting::parse(unq("photo").as_deref()));
     }
     if let Ok(mut g) = THEME_STATE.write() {
         *g = Some(LoadedTheme { globals, sections });
@@ -1274,6 +1285,25 @@ mod tests {
         install_theme(&HashMap::new(), HashMap::new());
         assert_eq!(photo_setting(), crate::ui::glass::PhotoSetting::Rotate);
         // leave the process the way the other tests expect (no theme installed = card)
+        GLASS.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn quoted_style_and_photo_values_count_and_glass_strips_keep_their_alpha() {
+        // the config readers hand values over with their TOML quotes when a codec is not involved
+        let mut theme = HashMap::new();
+        theme.insert("style".to_string(), "\"card\"".to_string());
+        theme.insert("photo".to_string(), "\"off\"".to_string());
+        install_theme(&theme, HashMap::new());
+        assert!(!is_glass());
+        assert_eq!(photo_setting(), crate::ui::glass::PhotoSetting::Off);
+        install_theme(&HashMap::new(), HashMap::new());
+        assert!(is_glass());
+        // `.with_alpha(0.7)` on a glass strip must not turn it near-black
+        let g = PopupColors::glass_tokens();
+        assert_eq!(g.mantle_a(0.7), g.mantle());
+        let c = PopupColors::default();
+        assert_eq!(c.mantle_a(0.7), c.mantle().with_alpha(0.7));
         GLASS.store(false, Ordering::Relaxed);
     }
 }

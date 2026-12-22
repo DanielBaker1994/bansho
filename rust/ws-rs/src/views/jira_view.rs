@@ -4616,7 +4616,7 @@ mod appkit {
             let c = self.ivars().colors.get();
             let b = self.bounds();
             let (w, h) = (b.size.width, b.size.height);
-            style::fill_rect(Rect::new(0.0, 0.0, w, h), c.mantle().with_alpha(0.7));
+            style::fill_rect(Rect::new(0.0, 0.0, w, h), c.mantle_a(0.7));
             style::fill_rect(Rect::new(0.0, 0.0, 1.0, h), c.hairline());
             if !self.ivars().snap.borrow().show_inspector {
                 // Collapsed (⌘I / the toggle): the thin rail strip — mantle,

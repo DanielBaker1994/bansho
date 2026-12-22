@@ -441,11 +441,7 @@ fn backgrounds_dir() -> String {
     format!("{}/backgrounds", crate::app::paths::Paths::from_env().asset_dir())
 }
 
-/// The bundled photo file names (sorted).
-pub fn bundled_names() -> Vec<String> {
-    bundled_names_in(&backgrounds_dir())
-}
-
+/// The bundled photo file names in `dir` (sorted).
 pub fn bundled_names_in(dir: &str) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .map(|rd| {

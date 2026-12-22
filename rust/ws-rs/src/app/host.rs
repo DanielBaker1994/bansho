@@ -114,6 +114,12 @@ pub enum UiCommand {
     JiraJump,
     /// `do:board:*` — the Jira board verbs, applied to the real list model.
     Board(BoardCmd),
+    /// `do:shortcuts` — the Cmd+/ sheet.
+    Shortcuts,
+    /// `do:theme-style:glass|card` — the "Liquid Glass" menu entry.
+    ThemeStyle(String),
+    /// `do:theme-preset:<name>` — a Theme menu colour preset (also writes `style = "card"`).
+    ThemePreset(String),
     /// `jira-poll on`'s checks finished: (ok, message).
     JiraEnable(bool, String),
     /// `jira-poll on` found the config incomplete (`enableJiraChecked`): open
@@ -556,6 +562,10 @@ impl ControllerInner {
             "tools": Value::Object(self.tools.clone()),
             "lastKey": self.last_key.clone(),
             "toast": crate::ui::toast::state(),
+            "theme": json!({
+                "style": if crate::ui::theme::is_glass() { "glass" } else { "card" },
+                "photo": crate::ui::glass_surface::current_name(),
+            }),
             "input": crate::app::synth_input::state(),
             "headerStyle": self.settings.header_style.raw(),
             "viewSwitcher": {
@@ -1766,6 +1776,26 @@ return Some(None)
                 inner.ui_push(UiCommand::ResetSize);
                 None
             }
+            "shortcuts" => {
+                self.inner.lock().unwrap().ui_push(UiCommand::Shortcuts);
+                None
+            }
+            a if a.starts_with("toast:") => {
+                let text = a["toast:".len()..].to_string();
+                self.inner.lock().unwrap().ui_push(UiCommand::Toast(text, "checkmark.circle.fill"));
+                None
+            }
+            a if a.starts_with("theme-style:") => match &a["theme-style:".len()..] {
+                v @ ("glass" | "card") => {
+                    self.inner.lock().unwrap().ui_push(UiCommand::ThemeStyle(v.to_string()));
+                    None
+                }
+                _ => Some(json!({ "error": "theme-style:glass|card" })),
+            },
+            a if a.starts_with("theme-preset:") => {
+                self.inner.lock().unwrap().ui_push(UiCommand::ThemePreset(a["theme-preset:".len()..].to_string()));
+                None
+            }
             a if a.starts_with("window-size:") => {
                 let mut it = a["window-size:".len()..].split(':').map(|p| p.trim().parse::<f64>());
                 match (it.next(), it.next(), it.next()) {
@@ -2860,6 +2890,9 @@ mod daemon_ui {
                         UiCommand::Toast(text, symbol) => crate::ui::toast::show(&text, symbol),
                         UiCommand::JiraJump => self.show_sidebar_jump(),
                         UiCommand::Board(cmd) => self.board_cmd(cmd),
+                        UiCommand::Shortcuts => self.show_shortcuts(),
+                        UiCommand::ThemeStyle(v) => self.set_style(&v),
+                        UiCommand::ThemePreset(name) => self.apply_named_preset(&name),
                         UiCommand::JiraEnable(ok, msg) => self.ivars().controller.jira_enable_result(ok, &msg),
                         UiCommand::JiraSetup(reason) => {
                             // No separate popup any more: open the Jira Config
@@ -4039,6 +4072,19 @@ return Some(true)
             crate::app::config::save_config_values("theme", &[("style".to_string(), Some("card".to_string()))]);
             self.ivars().controller.log(&format!("theme '{}' applied to [{section}]", p.name));
             self.after_theme_change(None);
+        }
+
+        /// `do:theme-preset:<name>`: the same path as picking the preset in the Theme menu.
+        fn apply_named_preset(&self, name: &str) {
+            use crate::ui::theme::ThemePreset;
+            let Some(v) = self.ivars().controller.current() else { return };
+            let overrides: Vec<(String, String)> = super::live_sections()
+                .get("themes")
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                .unwrap_or_default();
+            if let Some(p) = ThemePreset::all_from(&overrides).into_iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+                self.apply_theme_preset(theme_section(v), &p, ThemeScope::Window);
+            }
         }
 
         /// The "Liquid Glass" entry of the Theme menu (and the way back from a preset): write `[theme] style`.

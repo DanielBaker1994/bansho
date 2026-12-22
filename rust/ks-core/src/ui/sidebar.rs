@@ -1038,26 +1038,26 @@ mod appkit {
     }
 
     /// Draw with per-glyph tracking (`.kern`).
-    /// A selected / hovered sidebar row: the card look's flat fill, or the glass selected-row (white 16 % + ring + top
-/// highlight, 16 pt radius, never over half the row height); hover is white 8 %.
-fn sidebar_row_fill(r: Rect, radius: f64, sel: bool, c: &PopupColors) {
-    if c.glass {
-        if sel {
-            style::glass_row(r, c);
-        } else {
-            style::fill_rounded(r, style::row_radius(c, radius, r.height), c.surface0());
-        }
-    } else {
-        style::fill_rounded(r, radius, if sel { c.surface1() } else { c.surface0() });
-    }
-}
-
-fn draw_kerned(s: &str, x: f64, y: f64, f: &objc2_app_kit::NSFont, color: Rgba, kern: f64) {
+    fn draw_kerned(s: &str, x: f64, y: f64, f: &objc2_app_kit::NSFont, color: Rgba, kern: f64) {
         let mut cx = x;
         for ch in s.chars() {
             let t = ch.to_string();
             style::draw_text(&t, cx, y, f, color);
             cx += style::text_size(&t, f).0 + kern;
+        }
+    }
+
+    /// A selected / hovered sidebar row: the card look's flat fill, or in glass the selected row (white 16 % + ring +
+    /// top highlight, 16 pt radius, never over half the row height); hover is white 8 %.
+    fn sidebar_row_fill(r: Rect, radius: f64, sel: bool, c: &PopupColors) {
+        if c.glass {
+            if sel {
+                style::glass_row(r);
+            } else {
+                style::fill_rounded(r, style::row_radius(c, radius, r.height), c.surface0());
+            }
+        } else {
+            style::fill_rounded(r, radius, if sel { c.surface1() } else { c.surface0() });
         }
     }
 }

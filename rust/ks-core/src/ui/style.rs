@@ -227,7 +227,7 @@ mod appkit {
         bar: RowAccent,
     ) {
         if selected && c.glass {
-            glass_row(pill, c);
+            glass_row(pill);
             if accent {
                 // The accent bar rides inside the glass pill (inset so the 16 pt corners never clip it).
                 let inset = (pill.height * 0.28).max(4.0);
@@ -310,19 +310,11 @@ mod appkit {
     }
 
     /// The glass selected-row: white 16 % fill, inner ring white 14 %, top highlight white 30 % over 35 %.
-    pub fn glass_row(pill: Rect, c: &PopupColors) {
+    pub fn glass_row(pill: Rect) {
         use crate::ui::glass as g;
         let radius = g::row_radius(pill.height);
         fill_rounded(pill, radius, Rgba::WHITE.with_alpha(g::HIGHLIGHT_ALPHA));
         glass_rim(pill, radius, g::ROW_RING_ALPHA, g::ROW_TOP_ALPHA, 0.35);
-        let _ = c;
-    }
-
-    /// A rounded box (search box, input well, key cap): fill + hairline stroke, radius per style.
-    pub fn draw_input_box(r: Rect, c: &PopupColors, legacy_radius: f64) {
-        let radius = row_radius(c, legacy_radius, r.height);
-        fill_rounded(r, radius, input_fill(c));
-        stroke_rounded(r, radius, 1.0, input_stroke(c));
     }
 
     /// A search / input well: the card look's plain fill, or in glass the black 20 % well with its hairline and the
@@ -335,9 +327,13 @@ mod appkit {
         }
     }
 
-    /// A key cap / count badge background.
-    pub fn draw_badge_box(r: Rect, c: &PopupColors, legacy_radius: f64, selected: bool) {
-        fill_rounded(r, badge_radius(c, legacy_radius, r.height), badge_fill(c, selected));
+    /// A key cap / count badge: the card look's own fill and radius, or in glass white 12 % at radius 8.
+    pub fn fill_badge(r: Rect, c: &PopupColors, legacy_radius: f64, legacy_fill: Rgba) {
+        if c.glass {
+            fill_rounded(r, badge_radius(c, legacy_radius, r.height), badge_fill(c, false));
+        } else {
+            fill_rounded(r, legacy_radius, legacy_fill);
+        }
     }
 
     pub fn ns(r: Rect) -> NSRect {

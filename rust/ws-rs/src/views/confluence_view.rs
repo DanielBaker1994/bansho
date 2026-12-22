@@ -802,10 +802,10 @@ mod appkit {
             let hover = self.ivars().hover.get();
             let pressed = self.ivars().pressed.get();
             // Strip + panes.
-            style::fill_rect(strip, c.mantle().with_alpha(0.55));
-            style::fill_rect(Rect::new(strip.x, STRIP_H, strip.width, preview.height), c.mantle().with_alpha(0.35));
-            style::fill_rect(preview, c.mantle().with_alpha(0.15));
-            style::fill_rect(Rect::new(table.max_x(), STRIP_H, 6.0, preview.height), c.mantle().with_alpha(0.2));
+            style::fill_rect(strip, c.mantle_a(0.55));
+            style::fill_rect(Rect::new(strip.x, STRIP_H, strip.width, preview.height), c.mantle_a(0.35));
+            style::fill_rect(preview, c.mantle_a(0.15));
+            style::fill_rect(Rect::new(table.max_x(), STRIP_H, 6.0, preview.height), c.mantle_a(0.2));
             let f = style::system_font(12.0, Weight::Medium);
             let geo = style::CAPSULE_GEO;
             // Mode segments (ConfSegmented).
@@ -854,14 +854,14 @@ mod appkit {
                     } else {
                         style::fill_input(r, &c, 6.0);
                     }
-                    style::stroke_rounded(r, 6.0, 1.0, style::input_stroke(&c));
+                    style::stroke_rounded(r, style::row_radius(&c, 6.0, r.height), 1.0, style::input_stroke(&c));
                     style::chevron(Rect::new(r.max_x() - 20.0, r.y, 14.0, r.height), c.dim);
                     let (text, all) = if i == 0 { (&snap.spaces, snap.spaces_all) } else { (&snap.people, snap.people_all) };
                     if all {
                         let pf = style::system_font(12.0, Weight::Medium);
                         let (pw, _) = style::text_size(text, &pf);
                         let pill = Rect::new(r.x + 4.0, r.y + 4.0, (pw.ceil() + 14.0).min(r.width - 30.0), r.height - 8.0);
-                        style::fill_rounded(pill, 4.0, c.text.with_alpha(0.13));
+                        style::fill_badge(pill, &c, 4.0, c.text.with_alpha(0.13));
                         style::draw_text_left(text, Rect::new(pill.x + 7.0, pill.y, pill.width - 10.0, pill.height), &pf, c.text);
                     } else {
                         style::draw_text_left(text, Rect::new(r.x + 9.0, r.y, r.width - 34.0, r.height), &style::system_font(12.0, Weight::Regular), c.dim.with_alpha(0.8));
@@ -929,7 +929,7 @@ mod appkit {
                 }
             }
             if let Some(hits) = &p.hits {
-                style::fill_rect(Rect::new(preview.x, preview.y + 56.0, preview.width, 28.0), c.mantle().with_alpha(0.7));
+                style::fill_rect(Rect::new(preview.x, preview.y + 56.0, preview.width, 28.0), c.mantle_a(0.7));
                 for (id, sym) in [(C_PREV, "chevron.left"), (C_NEXT, "chevron.right")] {
                     if let Some(r) = rect_of(id) {
                         style::draw_button(r, self.state_for(id, false), &c, 6.0, false);

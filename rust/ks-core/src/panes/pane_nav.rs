@@ -284,7 +284,8 @@ mod appkit {
                 let style = self.ivars().style.get();
                 let bounds = Rect::new(b.origin.x, b.origin.y, b.size.width, b.size.height);
                 let path_rect = ring_path_rect(bounds, style.clamped_width());
-                let radius = ring_corner_radius(bounds, RING_CORNER_RADIUS);
+                let requested = if crate::ui::theme::is_glass() { crate::ui::glass::RADIUS_CARD } else { RING_CORNER_RADIUS };
+                let radius = ring_corner_radius(bounds, requested);
                 let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
                     NSRect::new(
                         NSPoint::new(path_rect.x, path_rect.y),

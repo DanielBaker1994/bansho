@@ -201,7 +201,7 @@ use crate::ui::view_base;
                 let r = Rect::new(PAD, PAD + TITLE_H + i as f64 * ROW_H, b.size.width - PAD * 2.0, ROW_H);
                 if i == idx {
                     if c.glass {
-                        style::glass_row(r, &c);
+                        style::glass_row(r);
                     } else {
                         style::fill_rounded(r, 6.0, c.highlight);
                     }

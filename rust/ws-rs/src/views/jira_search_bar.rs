@@ -570,7 +570,7 @@ use crate::ui::view_base;
             let iv = self.ivars();
             let c = iv.colors.get();
             let b = crate::ui::style::rect_of(self.bounds());
-            style::fill_rect(b, c.mantle().with_alpha(0.6));
+            style::fill_rect(b, c.mantle_a(0.6));
             style::hline(0.0, b.width, b.height - 0.5, c.hairline());
             let label_font = style::system_font(12.0, Weight::Regular);
             let rows_y = PAD + ROW + GAP;
@@ -592,8 +592,9 @@ use crate::ui::view_base;
                         style::draw_symbol(sym, r, c.dim, 12.0);
                     }
                     Btn::Date(_) => {
-                        style::fill_input(r.inset_by(0.5, 0.5), &c, 6.0);
-                        style::stroke_rounded(r.inset_by(0.5, 0.5), 6.0, 1.0, style::input_stroke(&c));
+                        let well = r.inset_by(0.5, 0.5);
+                        style::fill_input(well, &c, 6.0);
+                        style::stroke_rounded(well, style::row_radius(&c, 6.0, well.height), 1.0, style::input_stroke(&c));
                         style::draw_text_left(&t, Rect::new(r.x + 9.0, r.y, r.width - 30.0, r.height), &label_font, c.text);
                         style::chevron(Rect::new(r.max_x() - 18.0, r.mid_y() - 4.0, 8.0, 8.0), c.dim);
                     }

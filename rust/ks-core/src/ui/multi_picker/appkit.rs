@@ -219,7 +219,7 @@ impl PickerList {
             if i == m.highlight {
                 let pill = Rect::new(2.0, band.y + 1.0, w - 4.0, ROW_H - 2.0);
                 if c.glass {
-                    style::glass_row(pill, &c);
+                    style::glass_row(pill);
                 } else {
                     style::fill_rounded(pill, 5.0, c.highlight);
                 }
@@ -578,9 +578,11 @@ impl PickerChip {
             let me: &AnyObject = self.as_ref();
             std::ptr::eq(&*r as *const _ as *const AnyObject, me as *const AnyObject)
         }) || is_open();
-        style::fill_input(b.inset_by(0.5, 0.5), &c, 6.0);
+        let well = b.inset_by(0.5, 0.5);
+        let radius = style::row_radius(&c, 6.0, well.height);
+        style::fill_input(well, &c, 6.0);
         let stroke = if focused { style::button_accent(&c) } else if self.ivars().hover.get() { c.dim.with_alpha(0.6) } else { style::input_stroke(&c) };
-        style::stroke_rounded(b.inset_by(0.5, 0.5), 6.0, if focused { 1.5 } else { 1.0 }, stroke);
+        style::stroke_rounded(well, radius, if focused { 1.5 } else { 1.0 }, stroke);
         let chev = Rect::new(b.width - 22.0, 0.0, 16.0, b.height);
         style::chevron(chev.inset_by(4.0, (b.height - 8.0) / 2.0), c.dim);
         let limit = chev.x - 2.0;
@@ -618,7 +620,7 @@ impl PickerChip {
 #[allow(clippy::too_many_arguments)]
 fn pill(t: &str, x: f64, w: f64, h: f64, bh: f64, f: &objc2_app_kit::NSFont, c: &PopupColors, dim: bool) {
     let r = Rect::new(x, (bh - h) / 2.0, w, h);
-    style::fill_rounded(r, 4.0, c.text.with_alpha(if dim { 0.07 } else { 0.13 }));
+    style::fill_badge(r, c, 4.0, c.text.with_alpha(if dim { 0.07 } else { 0.13 }));
     let col: Rgba = if dim { c.dim } else { c.text };
     style::draw_text_left(t, Rect::new(r.x + 7.0, r.y, r.width - 14.0, r.height), f, col);
 }
