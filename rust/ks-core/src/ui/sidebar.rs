@@ -850,7 +850,7 @@ mod appkit {
             // `.kern: 0.8` — approximate by spacing the letters.
             let spaced: String = t.chars().collect();
             let (_, h) = style::text_size(&spaced, &f);
-            draw_kerned(&spaced, head.x + 14.0, head.mid_y() - h / 2.0, &f, c.dim, 0.8);
+            draw_kerned(&spaced, head.x + 14.0, head.mid_y() - h / 2.0, &f, style::section_header_color(c), 0.8);
         }
 
         fn rail_rule(&self, head: Rect, c: &PopupColors) {
@@ -871,7 +871,7 @@ mod appkit {
             let fill = if m.join_top { Rect::new(card.x, card.y - 20.0, card.width, card.height + 20.0) } else { card };
             NSGraphicsContext::saveGraphicsState_class();
             NSBezierPath::clipRect(self.bounds());
-            style::fill_rounded(fill, 12.0, c.mantle());
+            style::fill_rounded(fill, style::row_radius_for(&c, 12.0, crate::ui::glass::RADIUS_CARD, fill.height), c.mantle());
             NSGraphicsContext::restoreGraphicsState_class();
             let radius = 4.0;
             let hover = self.ivars().hover.get();
@@ -881,7 +881,7 @@ mod appkit {
             for (k, (r, pin)) in g.pinned_rows.iter().zip(m.pinned.iter()).enumerate() {
                 let sel = m.pinned_selected.as_deref() == Some(pin.key.as_str());
                 if sel || hover == Some(-10 - k as i64) {
-                    style::fill_rounded(*r, radius, if sel { c.surface1() } else { c.surface0() });
+                    sidebar_row_fill(*r, radius, sel, &c);
                 }
                 // Tree: a collapsible row leads with a disclosure triangle,
                 // children indent one step past the parent's chevron so the
@@ -941,7 +941,7 @@ mod appkit {
                 let sel = m.selected == Some(i);
                 let hov = hover == Some(i as i64);
                 if sel || hov {
-                    style::fill_rounded(r, radius, if sel { c.surface1() } else { c.surface0() });
+                    sidebar_row_fill(r, radius, sel, &c);
                 }
                 let icon = if row.icon.is_empty() { icon_for_name(&row.title) } else { row.icon.as_str() };
                 if collapsed {
@@ -1038,7 +1038,21 @@ mod appkit {
     }
 
     /// Draw with per-glyph tracking (`.kern`).
-    fn draw_kerned(s: &str, x: f64, y: f64, f: &objc2_app_kit::NSFont, color: Rgba, kern: f64) {
+    /// A selected / hovered sidebar row: the card look's flat fill, or the glass selected-row (white 16 % + ring + top
+/// highlight, 16 pt radius, never over half the row height); hover is white 8 %.
+fn sidebar_row_fill(r: Rect, radius: f64, sel: bool, c: &PopupColors) {
+    if c.glass {
+        if sel {
+            style::glass_row(r, c);
+        } else {
+            style::fill_rounded(r, style::row_radius(c, radius, r.height), c.surface0());
+        }
+    } else {
+        style::fill_rounded(r, radius, if sel { c.surface1() } else { c.surface0() });
+    }
+}
+
+fn draw_kerned(s: &str, x: f64, y: f64, f: &objc2_app_kit::NSFont, color: Rgba, kern: f64) {
         let mut cx = x;
         for ch in s.chars() {
             let t = ch.to_string();

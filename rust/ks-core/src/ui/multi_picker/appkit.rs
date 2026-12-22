@@ -217,7 +217,12 @@ impl PickerList {
         for (i, o) in m.shown.iter().enumerate().take(last).skip(first) {
             let band = Rect::new(0.0, i as f64 * ROW_H, w, ROW_H);
             if i == m.highlight {
-                style::fill_rounded(Rect::new(2.0, band.y + 1.0, w - 4.0, ROW_H - 2.0), 5.0, c.highlight);
+                let pill = Rect::new(2.0, band.y + 1.0, w - 4.0, ROW_H - 2.0);
+                if c.glass {
+                    style::glass_row(pill, &c);
+                } else {
+                    style::fill_rounded(pill, 5.0, c.highlight);
+                }
             }
             let header = o.id.starts_with(GROUP_PREFIX);
             let more = o.id.starts_with(MORE_PREFIX);
@@ -350,6 +355,15 @@ pub fn show(
     let list_h = (n.clamp(4, 14) as f64) * ROW_H + 4.0;
     let h = 10.0 + 28.0 + 6.0 + list_h + 6.0 + FOOT_H;
     let content = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
+    // The popover content sits on the one glass surface builder (a popover's own bubble is ~10 pt round).
+    let mut surface_spec = crate::ui::glass_surface::SurfaceSpec::new(colors, crate::ui::glass_surface::Kind::Small, 0.0, 0.0);
+    surface_spec.within_window = true;
+    surface_spec.clip = true;
+    surface_spec.radius_cap = 10.0;
+    let surface = colors.glass.then(|| crate::ui::glass_surface::build(mtm, content.bounds(), surface_spec));
+    if let Some(s) = &surface {
+        s.add_under(&content);
+    }
     // NSView is unflipped: lay out from the bottom.
     let noun = model.borrow().noun.clone();
     let (field_box, field) = crate::ui::field::search_box(
@@ -402,6 +416,9 @@ pub fn show(
     });
     let footer: Retained<PickerFooter> = unsafe { msg_send![super(footer), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, FOOT_H))] };
     content.addSubview(&footer);
+    if let Some(s) = &surface {
+        s.add_over(&content);
+    }
     *list.ivars().footer.borrow_mut() = Some(footer);
     unsafe { field.setDelegate(Some(ProtocolObject::from_ref(&*list))) };
     list.reload();
@@ -561,7 +578,7 @@ impl PickerChip {
             let me: &AnyObject = self.as_ref();
             std::ptr::eq(&*r as *const _ as *const AnyObject, me as *const AnyObject)
         }) || is_open();
-        style::fill_rounded(b.inset_by(0.5, 0.5), 6.0, style::input_fill(&c));
+        style::fill_input(b.inset_by(0.5, 0.5), &c, 6.0);
         let stroke = if focused { style::button_accent(&c) } else if self.ivars().hover.get() { c.dim.with_alpha(0.6) } else { style::input_stroke(&c) };
         style::stroke_rounded(b.inset_by(0.5, 0.5), 6.0, if focused { 1.5 } else { 1.0 }, stroke);
         let chev = Rect::new(b.width - 22.0, 0.0, 16.0, b.height);

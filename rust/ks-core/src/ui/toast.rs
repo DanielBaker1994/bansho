@@ -110,7 +110,16 @@ mod appkit {
 
         let pill = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(18.0, 18.0), NSSize::new(w, h)));
         pill.setWantsLayer(true);
-        if let Some(layer) = pill.layer() {
+        // Glass: the one surface builder (blurred photo / tint + border + specular edge); card: the crust pill.
+        let glass_surface = c.glass.then(|| {
+            let mut spec = crate::ui::glass_surface::SurfaceSpec::new(c, crate::ui::glass_surface::Kind::Small, h / 2.0, 1.0);
+            spec.clip = true;
+            spec.radius_cap = h / 2.0;
+            crate::ui::glass_surface::build(mtm, pill.bounds(), spec)
+        });
+        if let Some(s) = &glass_surface {
+            s.add_under(&pill);
+        } else if let Some(layer) = pill.layer() {
             layer.setBackgroundColor(Some(&c.crust().with_alpha(0.94).to_nscolor().CGColor()));
             layer.setBorderColor(Some(&c.text.with_alpha(0.10).to_nscolor().CGColor()));
             layer.setBorderWidth(1.0);
@@ -130,6 +139,9 @@ mod appkit {
             NSSize::new(label_w, lf.height),
         ));
         pill.addSubview(&label);
+        if let Some(s) = &glass_surface {
+            s.add_over(&pill);
+        }
 
         let pad = 18.0;
         let (pw, ph) = (w + pad * 2.0, h + pad * 2.0 + 6.0);

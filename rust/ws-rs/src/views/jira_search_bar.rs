@@ -592,7 +592,7 @@ use crate::ui::view_base;
                         style::draw_symbol(sym, r, c.dim, 12.0);
                     }
                     Btn::Date(_) => {
-                        style::fill_rounded(r.inset_by(0.5, 0.5), 6.0, style::input_fill(&c));
+                        style::fill_input(r.inset_by(0.5, 0.5), &c, 6.0);
                         style::stroke_rounded(r.inset_by(0.5, 0.5), 6.0, 1.0, style::input_stroke(&c));
                         style::draw_text_left(&t, Rect::new(r.x + 9.0, r.y, r.width - 30.0, r.height), &label_font, c.text);
                         style::chevron(Rect::new(r.max_x() - 18.0, r.mid_y() - 4.0, 8.0, 8.0), c.dim);

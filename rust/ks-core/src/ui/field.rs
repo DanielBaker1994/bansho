@@ -109,7 +109,7 @@ mod appkit {
         container.setWantsLayer(true);
         if let Some(l) = container.layer() {
             l.setBackgroundColor(Some(&style::input_fill(colors).to_nscolor().CGColor()));
-            l.setCornerRadius(radius);
+            l.setCornerRadius(style::row_radius(colors, radius, height));
             l.setBorderWidth(1.0);
             l.setBorderColor(Some(&style::input_stroke(colors).to_nscolor().CGColor()));
         }

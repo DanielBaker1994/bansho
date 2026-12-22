@@ -12,10 +12,7 @@ mod appkit {
     use crate::ui::theme::PopupColors;
     use objc2::rc::Retained;
     use objc2::{define_class, msg_send, MainThreadMarker, MainThreadOnly};
-    use objc2_app_kit::{
-        NSAutoresizingMaskOptions, NSImage, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-        NSVisualEffectState, NSVisualEffectView,
-    };
+    use objc2_app_kit::{NSAutoresizingMaskOptions, NSImage, NSView};
     use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize};
 
     pub struct FlippedIvars;
@@ -59,33 +56,24 @@ mod appkit {
     /// Build the card at `w × h`.
     pub fn build(mtm: MainThreadMarker, w: f64, h: f64, spec: PanelSpec<'_>) -> PanelFrame {
         let header_h = 30.0;
-        let radius = 9.0;
         let this = PanelRoot::alloc(mtm).set_ivars(FlippedIvars);
         let root: Retained<PanelRoot> = unsafe {
             msg_send![super(this), initWithFrame: NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h))]
         };
+        // One surface builder for every window: glass (blur + photo / tint + aurora + border + specular edge) or,
+        // in card style, the HUD blur + theme tint + 1 pt outline this card always had (9 pt corners).
+        let surface = crate::ui::glass_surface::build(
+            mtm,
+            root.bounds(),
+            crate::ui::glass_surface::SurfaceSpec::new(spec.colors, crate::ui::glass_surface::Kind::Card, 9.0, spec.tint_alpha),
+        );
         root.setWantsLayer(true);
         if let Some(l) = root.layer() {
-            l.setCornerRadius(radius);
+            l.setCornerRadius(surface.radius);
             l.setMasksToBounds(true);
         }
         root.setAutoresizingMask(fill());
-        let fx = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), root.bounds());
-        fx.setMaterial(NSVisualEffectMaterial::HUDWindow);
-        fx.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        fx.setState(NSVisualEffectState::Active);
-        fx.setAutoresizingMask(fill());
-        root.addSubview(&fx);
-        let tint = NSView::initWithFrame(NSView::alloc(mtm), root.bounds());
-        tint.setWantsLayer(true);
-        if let Some(l) = tint.layer() {
-            l.setBackgroundColor(Some(&spec.colors.base().with_alpha(spec.tint_alpha).to_nscolor().CGColor()));
-            l.setBorderColor(Some(&spec.colors.border.to_nscolor().CGColor()));
-            l.setBorderWidth(1.0);
-            l.setCornerRadius(radius);
-        }
-        tint.setAutoresizingMask(fill());
-        root.addSubview(&tint);
+        surface.add_under(&root);
         let chrome = PopupChrome::create(
             mtm,
             ChromeConfig {
@@ -114,6 +102,7 @@ mod appkit {
         );
         content.setAutoresizingMask(fill());
         root.addSubview(&content);
+        surface.add_over(&root);
         PanelFrame { root: Retained::into_super(Retained::into_super(root)), chrome, content, header_height: header_h }
     }
 }

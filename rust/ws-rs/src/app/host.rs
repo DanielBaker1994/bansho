@@ -703,6 +703,8 @@ impl SwitcherController {
             &sections.get("theme").cloned().unwrap_or_default(),
             sections.clone(),
         );
+        // Liquid Glass: start decoding the first photo (off the main thread) now, not on first open.
+        crate::ui::glass_surface::apply_setting();
 
         // `cmd.windowName` per view: the section's `name`, else the view name.
         let title_of = |section: &str, fallback: &str| -> String {
@@ -2313,6 +2315,9 @@ mod daemon_ui {
     struct DaemonUiState {
         window: Retained<SlotHostWindow>,
         chrome: Retained<PopupChrome>,
+        /// The window's background layers and whether they were built as Liquid Glass (a style change rebuilds them).
+        surface: crate::ui::glass_surface::Surface,
+        glass: bool,
         content: Retained<NSView>,
         views: HashMap<SlotView, Retained<NSView>>,
         current: Option<SlotView>,
@@ -3929,13 +3934,25 @@ return Some(true)
             let presets = ThemePreset::all_from(&overrides);
             let current_bg = crate::ui::theme::section_colors(section).base();
             let mut theme = Vec::new();
+            // Glass ignores the colour presets; picking one switches to `style = "card"`, this entry switches back.
+            let glass_on = crate::ui::theme::is_glass();
+            let weak_glass = objc2::rc::Weak::from_retained(&self.retain());
+            theme.push(
+                MenuEntry::item("Liquid Glass", move || {
+                    if let Some(ui) = weak_glass.load() {
+                        ui.set_style("glass");
+                    }
+                })
+                .with_checked(glass_on),
+            );
+            theme.push(MenuEntry::Separator);
             for (i, (_, title, group)) in grouped_by_tone(&presets).into_iter().enumerate() {
                 if i > 0 {
                     theme.push(MenuEntry::Separator);
                 }
                 theme.push(MenuEntry::Header(title.to_string()));
                 for p in group {
-                    let on = HexColor::format_rgb(&p.background) == HexColor::format_rgb(&current_bg);
+                    let on = !glass_on && HexColor::format_rgb(&p.background) == HexColor::format_rgb(&current_bg);
                     let weak = objc2::rc::Weak::from_retained(&self.retain());
                     let pc = p.clone();
                     let entry = MenuEntry::item(&p.name, move || {
@@ -4018,7 +4035,16 @@ return Some(true)
         fn apply_theme_preset(&self, section: &str, p: &crate::ui::theme::ThemePreset, scope: ThemeScope) {
             let kv = self.theme_preset_kv(section, p, scope);
             crate::app::config::save_config_values(section, &kv);
+            // Glass ignores the colours: a preset only shows in card style.
+            crate::app::config::save_config_values("theme", &[("style".to_string(), Some("card".to_string()))]);
             self.ivars().controller.log(&format!("theme '{}' applied to [{section}]", p.name));
+            self.after_theme_change(None);
+        }
+
+        /// The "Liquid Glass" entry of the Theme menu (and the way back from a preset): write `[theme] style`.
+        fn set_style(&self, style: &str) {
+            crate::app::config::save_config_values("theme", &[("style".to_string(), Some(style.to_string()))]);
+            self.ivars().controller.log(&format!("theme style = {style}"));
             self.after_theme_change(None);
         }
 
@@ -4027,6 +4053,8 @@ return Some(true)
         fn preview_theme_preset(&self, section: &str, p: &crate::ui::theme::ThemePreset, scope: ThemeScope) {
             let kv = self.theme_preset_kv(section, p, scope);
             let mut sections = super::live_sections();
+            // The preview only shows in card style.
+            sections.entry("theme".to_string()).or_default().insert("style".to_string(), "card".to_string());
             let sec = sections.entry(section.to_string()).or_default();
             for (k, v) in kv {
                 match v {
@@ -4093,6 +4121,8 @@ return Some(true)
                 super::live_sections()
             });
             crate::ui::theme::install_theme(&sections.get("theme").cloned().unwrap_or_default(), sections);
+            self.restyle_window();
+            crate::ui::glass_surface::apply_setting();
             let Some(v) = self.ivars().controller.current() else { return };
             {
                 let mut state = self.ivars().state.borrow_mut();
@@ -4108,6 +4138,39 @@ return Some(true)
                 st.current = None;
             }
             self.present(v);
+        }
+
+        /// `[theme] style` changed (glass <-> card): rebuild the host window's background layers and re-theme its header.
+        fn restyle_window(&self) {
+            let glass = crate::ui::theme::is_glass();
+            let mut state = self.ivars().state.borrow_mut();
+            let Some(st) = state.as_mut() else { return };
+            if st.glass == glass {
+                return;
+            }
+            let Some(mtm) = MainThreadMarker::new() else { return };
+            let Some(root) = st.window.contentView() else { return };
+            let colors = crate::ui::theme::PopupThemeDefaults::colors();
+            let card_radius = ChromeConfig::default().corner_radius + 1.0;
+            let mut spec = crate::ui::glass_surface::SurfaceSpec::new(
+                colors,
+                crate::ui::glass_surface::Kind::Panel,
+                card_radius,
+                ChromeConfig::default().tint_alpha,
+            );
+            spec.follows_active = true;
+            st.surface.remove();
+            let surface = crate::ui::glass_surface::build(mtm, root.bounds(), spec);
+            st.window.set_corner_radius(surface.radius);
+            if let Some(l) = root.layer() {
+                l.setCornerRadius(surface.radius);
+            }
+            surface.add_under_view(&root, &st.chrome);
+            surface.add_over(&root);
+            st.chrome.set_colors(colors);
+            st.glass = surface.glass;
+            st.surface = surface;
+            root.setNeedsDisplay(true);
         }
 
         /// Run `f` on the Confluence state, then push a fresh snapshot.
@@ -7246,6 +7309,8 @@ return Some(true)
             self.ivars().focus_watch.borrow_mut().reset();
             if let Some(st) = self.ivars().state.borrow().as_ref() {
                 st.window.orderOut(None);
+                // The next show gets a new photo (picked and decoded off the main thread now).
+                crate::ui::glass_surface::on_window_hidden();
             }
             if let Some(v) = controller.current() {
                 controller.set_member_hidden(v);
@@ -7282,7 +7347,11 @@ return Some(true)
                 title_pill: false,
                 ..ChromeConfig::default()
             };
-            let radius = cfg.corner_radius + 1.0;
+            let radius = if colors.glass {
+                crate::ui::glass_surface::Kind::Panel.glass_radius()
+            } else {
+                cfg.corner_radius + 1.0
+            };
             window.set_corner_radius(radius);
 
             let root = HostRootView::new(
@@ -7295,23 +7364,16 @@ return Some(true)
                 layer.setMasksToBounds(true);
             }
 
-            let fx = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), root.bounds());
-            fx.setMaterial(NSVisualEffectMaterial::HUDWindow);
-            fx.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-            fx.setState(NSVisualEffectState::FollowsWindowActiveState);
-            fx.setAutoresizingMask(mask_fill());
-
-            let tint = NSView::initWithFrame(NSView::alloc(mtm), root.bounds());
-            tint.setWantsLayer(true);
-            if let Some(layer) = tint.layer() {
-                layer.setBackgroundColor(Some(
-                    &colors.base().with_alpha(cfg.tint_alpha).to_nscolor().CGColor(),
-                ));
-                layer.setBorderColor(Some(&colors.border.to_nscolor().CGColor()));
-                layer.setBorderWidth(1.0);
-                layer.setCornerRadius(radius);
-            }
-            tint.setAutoresizingMask(mask_fill());
+            // The one surface builder (glass: blur + photo / tint + aurora + border + specular edge;
+            // card style: the HUD blur + theme tint + outline as before).
+            let mut surface_spec = crate::ui::glass_surface::SurfaceSpec::new(
+                colors,
+                crate::ui::glass_surface::Kind::Panel,
+                radius,
+                cfg.tint_alpha,
+            );
+            surface_spec.follows_active = true;
+            let surface = crate::ui::glass_surface::build(mtm, root.bounds(), surface_spec);
 
             let chrome = PopupChrome::create(mtm, cfg);
             chrome.set_drag_header_height(HEADER_HEIGHT);
@@ -7358,8 +7420,7 @@ return Some(true)
                 }));
             }
 
-            root.addSubview(&fx);
-            root.addSubview(&tint);
+            surface.add_under(&root);
             root.addSubview(&chrome);
 
             let content = NSView::initWithFrame(
@@ -7371,12 +7432,15 @@ return Some(true)
             );
             content.setAutoresizingMask(mask_fill());
             root.addSubview(&content);
+            surface.add_over(&root);
 
             window.setContentView(Some(&root));
 
             DaemonUiState {
                 window,
                 chrome,
+                glass: surface.glass,
+                surface,
                 content,
                 views: HashMap::new(),
                 current: None,

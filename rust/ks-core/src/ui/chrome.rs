@@ -163,6 +163,17 @@ pub struct HeaderTokens {
 
 impl HeaderTokens {
     pub fn from_colors(colors: &PopupColors, header_color: Option<Rgba>) -> Self {
+        if colors.glass {
+            // Glass: the header strip is black 18 % over the glass (the per-section header colour does
+            // not apply); Quiet draws nothing.
+            return HeaderTokens {
+                background: Rgba::BLACK.with_alpha(0.0),
+                hairline: Rgba::WHITE.with_alpha(0.10),
+                accent: colors.accent,
+                accent2: colors.palette.accent2,
+                header_color: Rgba::BLACK.with_alpha(crate::ui::glass::HEADER_ALPHA),
+            };
+        }
         HeaderTokens {
             background: colors.background,
             hairline: colors.hairline(),
@@ -297,13 +308,13 @@ mod appkit {
     use objc2::rc::Retained;
     
     use objc2::{
-        define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
+        define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly, Message,
     };
     use objc2_app_kit::{
-        NSApplication, NSBezierPath, NSColor, NSColorSpace, NSEvent, NSGradient, NSImage,
+        NSApplication, NSBezierPath, NSEvent, NSImage,
         NSLineCapStyle, NSTrackingArea, NSView,
     };
-    use objc2_foundation::{NSArray, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+    use objc2_foundation::{NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use crate::ui::style;
@@ -320,30 +331,7 @@ mod appkit {
     }
 
     fn draw_gradient(rect: Rect, stops: &[(f64, Rgba)], angle: f64) {
-        let nsrect = to_nsrect(rect);
-        if stops.len() == 2 && stops[0].0 == 0.0 && stops[1].0 == 1.0 {
-            let a = stops[0].1.to_nscolor();
-            let b = stops[1].1.to_nscolor();
-            if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &a, &b) {
-                g.drawInRect_angle(nsrect, angle);
-            }
-            return;
-        }
-        let colors: Vec<Retained<NSColor>> = stops.iter().map(|(_, c)| c.to_nscolor()).collect();
-        let arr = NSArray::from_retained_slice(&colors);
-        let locs: Vec<f64> = stops.iter().map(|(l, _)| *l).collect();
-        let space = NSColorSpace::sRGBColorSpace();
-        // SAFETY: `locs` outlives the call and `space` is a valid color space.
-        unsafe {
-            if let Some(g) = NSGradient::initWithColors_atLocations_colorSpace(
-                NSGradient::alloc(),
-                &arr,
-                locs.as_ptr(),
-                &space,
-            ) {
-                g.drawInRect_angle(nsrect, angle);
-            }
-        }
+        style::draw_gradient(rect, stops, angle);
     }
 
     /// `PopupChrome` instance variables.
@@ -358,6 +346,8 @@ mod appkit {
         pub nav_icons: RefCell<Vec<NavIcon>>,
         pub nav_on: Cell<Option<i32>>,
         pub header_color_override: Cell<Option<Rgba>>,
+        /// Colours swapped in after the chrome was built (the style changed glass <-> card).
+        pub colors_override: Cell<Option<PopupColors>>,
         pub extra_button_rects: RefCell<HashMap<i32, Rect>>,
         pub icon_hovered: Cell<bool>,
         pub close_hovered: Cell<bool>,
@@ -467,6 +457,7 @@ mod appkit {
                 nav_icons: RefCell::new(Vec::new()),
                 nav_on: Cell::new(None),
                 header_color_override: Cell::new(None),
+                colors_override: Cell::new(None),
                 extra_button_rects: RefCell::new(HashMap::new()),
                 icon_hovered: Cell::new(false),
                 close_hovered: Cell::new(false),
@@ -538,12 +529,23 @@ mod appkit {
             self.setNeedsDisplay(true);
         }
 
+        /// The colours this header draws with (`config.colors`, or what `set_colors` swapped in).
+        pub fn colors(&self) -> PopupColors {
+            self.ivars().colors_override.get().unwrap_or(self.ivars().config.colors)
+        }
+
+        /// Re-theme the header (the style changed glass <-> card).
+        pub fn set_colors(&self, c: PopupColors) {
+            self.ivars().colors_override.set(Some(c));
+            self.setNeedsDisplay(true);
+        }
+
         pub fn header_color(&self) -> Rgba {
             self.ivars()
                 .header_color_override
                 .get()
                 .or(self.ivars().config.header_color)
-                .unwrap_or(self.ivars().config.colors.background)
+                .unwrap_or(self.colors().background)
         }
 
         pub fn close_button_rect(&self) -> Rect {
@@ -589,7 +591,7 @@ mod appkit {
 
         /// `drawHeaderBackground(_:)`: paint ops for the current global style.
         pub fn draw_header_background(&self, header: Rect) {
-            let tokens = HeaderTokens::from_colors(&self.ivars().config.colors, Some(self.header_color()));
+            let tokens = HeaderTokens::from_colors(&self.colors(), Some(self.header_color()));
             for op in header_background_ops(current_header_style(), header, &tokens) {
                 match op {
                     HeaderPaint::Fill(r, c) => fill_rect(r, c),
@@ -609,7 +611,7 @@ mod appkit {
             if close.is_empty() {
                 return;
             }
-            let colors = &self.ivars().config.colors;
+            let colors = &self.colors();
             let dot = close.inset_by(3.0, 3.0);
             let x_color = if self.ivars().close_hovered.get() {
                 let danger = colors.tone(PopupTone::Danger);
@@ -744,7 +746,7 @@ mod appkit {
             if rects.is_empty() {
                 return 0.0;
             }
-            let c = self.ivars().config.colors;
+            let c = self.colors();
             let segs = self.segs();
             let bar = Rect::new(rects[0].1.x, rects[0].1.y, rects.last().unwrap().1.max_x() - rects[0].1.x, 20.0);
             style::draw_button(bar, style::ButtonState::Idle, &c, self.ivars().config.button_radius, false);
@@ -778,7 +780,7 @@ mod appkit {
             if meta.is_empty() {
                 return;
             }
-            let c = self.ivars().config.colors;
+            let c = self.colors();
             let h = self.ivars().drag_header_height.get();
             let x0 = self.left_inset();
             let f = style::system_font(10.0, style::Weight::Regular);
@@ -796,7 +798,7 @@ mod appkit {
             let Some(title) = title else {
                 return;
             };
-            let c = &self.ivars().config.colors;
+            let c = &self.colors();
             let font = style::system_font(13.5, style::Weight::Bold);
             let (tw, th) = style::text_size(&title, &font);
             let pad_x = 12.0;
@@ -810,7 +812,7 @@ mod appkit {
 
         /// `drawIconMenuButton(_:)` — the app icon + a chevron.
         fn draw_icon_menu_button(&self, icon: &NSImage) {
-            let c = &self.ivars().config.colors;
+            let c = &self.colors();
             let badge = self.icon_button_rect();
             let st = if self.ivars().icon_menu_open.get() {
                 style::ButtonState::On
@@ -830,7 +832,7 @@ mod appkit {
 
         /// `drawNavIcons()` — one capsule track, a chip per view, the icon.
         fn draw_nav_icons(&self) {
-            let c = self.ivars().config.colors;
+            let c = self.colors();
             let icons = self.ivars().nav_icons.borrow();
             let first = self.nav_rect(0);
             let last = self.nav_rect(icons.len() - 1);

@@ -4917,7 +4917,8 @@ mod appkit {
             )
         }
         let mut m: HashMap<String, String> = HashMap::new();
-        m.insert("bg".into(), css(c.background));
+        // Glass: the page is transparent so the window's photo shows through (the web view draws no background).
+        m.insert("bg".into(), if c.glass { "transparent".to_string() } else { css(c.background) });
         m.insert("text".into(), css(c.text));
         m.insert("dim".into(), css(c.dim));
         m.insert("accent".into(), css(c.accent));

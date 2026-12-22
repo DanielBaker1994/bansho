@@ -182,9 +182,13 @@ use crate::ui::view_base;
             let c = self.ivars().colors;
             let b = self.bounds();
             let card = Rect::new(0.0, 0.0, b.size.width, b.size.height);
-            let fill = c.background.blended(0.25, crate::ui::theme::Rgba::BLACK).with_alpha(0.97);
-            style::fill_rounded(card, 10.0, fill);
-            style::stroke_rounded(card.inset_by(0.5, 0.5), 10.0, 1.0, c.text.with_alpha(0.15));
+            if c.glass {
+                crate::ui::glass_surface::draw_flat(card, crate::ui::glass::RADIUS_CARD.min(card.height / 2.0));
+            } else {
+                let fill = c.background.blended(0.25, crate::ui::theme::Rgba::BLACK).with_alpha(0.97);
+                style::fill_rounded(card, 10.0, fill);
+                style::stroke_rounded(card.inset_by(0.5, 0.5), 10.0, 1.0, c.text.with_alpha(0.15));
+            }
             let tf = style::system_font(11.0, Weight::Medium);
             style::draw_text_left(
                 &format!("{}   ↑↓ / ⌃N ⌃P · ↩ · esc", self.ivars().title),
@@ -196,7 +200,11 @@ use crate::ui::view_base;
             for (i, (title, detail)) in self.ivars().items.iter().enumerate() {
                 let r = Rect::new(PAD, PAD + TITLE_H + i as f64 * ROW_H, b.size.width - PAD * 2.0, ROW_H);
                 if i == idx {
-                    style::fill_rounded(r, 6.0, c.highlight);
+                    if c.glass {
+                        style::glass_row(r, &c);
+                    } else {
+                        style::fill_rounded(r, 6.0, c.highlight);
+                    }
                 }
                 style::draw_text_left(
                     &format!("{}  {title}", i + 1),

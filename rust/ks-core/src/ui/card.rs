@@ -208,8 +208,7 @@ mod appkit {
     };
     use objc2_app_kit::{
         NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
-        NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSImage, NSVisualEffectBlendingMode,
-        NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView, NSWindow,
+        NSAutoresizingMaskOptions, NSBackingStoreType, NSColor, NSImage, NSWindow,
         NSWindowButton, NSWindowCollectionBehavior, NSWindowStyleMask, NSWindowTitleVisibility,
         NSText,
     };
@@ -510,7 +509,11 @@ mod appkit {
             cfg.header_height = 30.0;
             cfg.title_pill = false;
             cfg.header_color = Some(header_color);
-            let radius = cfg.corner_radius + 1.0;
+            let radius = if colors.glass {
+                crate::ui::glass_surface::Kind::Card.glass_radius()
+            } else {
+                cfg.corner_radius + 1.0
+            };
             let header_height = cfg.header_height;
             let tint_alpha = cfg.tint_alpha;
 
@@ -553,30 +556,16 @@ mod appkit {
                 layer.setMasksToBounds(true);
             }
 
-            let fx = objc2_app_kit::NSVisualEffectView::initWithFrame(
-                NSVisualEffectView::alloc(mtm),
+            let surface = crate::ui::glass_surface::build(
+                mtm,
                 root.bounds(),
+                crate::ui::glass_surface::SurfaceSpec::new(
+                    colors,
+                    crate::ui::glass_surface::Kind::Card,
+                    radius,
+                    tint_alpha.max(min_tint),
+                ),
             );
-            fx.setMaterial(NSVisualEffectMaterial::HUDWindow);
-            fx.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-            fx.setState(NSVisualEffectState::Active);
-            fx.setAutoresizingMask(
-                NSAutoresizingMaskOptions::ViewWidthSizable
-                    | NSAutoresizingMaskOptions::ViewHeightSizable,
-            );
-
-            let tint = objc2_app_kit::NSView::initWithFrame(
-                objc2_app_kit::NSView::alloc(mtm),
-                root.bounds(),
-            );
-            tint.setWantsLayer(true);
-            if let Some(layer) = tint.layer() {
-                let fill = colors.base().with_alpha(tint_alpha.max(min_tint));
-                layer.setBackgroundColor(Some(&fill.to_nscolor().CGColor()));
-                layer.setBorderColor(Some(&colors.border.to_nscolor().CGColor()));
-                layer.setBorderWidth(1.0);
-                layer.setCornerRadius(radius);
-            }
 
             let ch = PopupChrome::create(mtm, cfg);
             ch.set_drag_header_height(header_height);
@@ -601,10 +590,10 @@ mod appkit {
                     | NSAutoresizingMaskOptions::ViewHeightSizable,
             );
 
-            root.addSubview(&fx);
-            root.addSubview(&tint);
+            surface.add_under(&root);
             root.addSubview(&ch);
             root.addSubview(content);
+            surface.add_over(&root);
             window.setContentView(Some(&root));
             self.chrome = Some(ch.clone());
 

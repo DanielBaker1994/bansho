@@ -318,11 +318,15 @@ mod appkit {
             );
             card.setWantsLayer(true);
             if let Some(l) = card.layer() {
-                let fill = colors.background.opaque().blended(0.25, Rgba::BLACK).with_alpha(1.0);
-                l.setBackgroundColor(Some(&fill.to_nscolor().CGColor()));
-                l.setCornerRadius(12.0);
-                l.setBorderColor(Some(&colors.text.with_alpha(0.15).to_nscolor().CGColor()));
-                l.setBorderWidth(1.0);
+                if colors.glass {
+                    crate::ui::glass_surface::style_layer(&l, crate::ui::glass::RADIUS_CARD);
+                } else {
+                    let fill = colors.background.opaque().blended(0.25, Rgba::BLACK).with_alpha(1.0);
+                    l.setBackgroundColor(Some(&fill.to_nscolor().CGColor()));
+                    l.setCornerRadius(12.0);
+                    l.setBorderColor(Some(&colors.text.with_alpha(0.15).to_nscolor().CGColor()));
+                    l.setBorderWidth(1.0);
+                }
                 l.setShadowOpacity(0.4);
                 l.setShadowRadius(18.0);
             }
@@ -365,6 +369,9 @@ mod appkit {
             card.addSubview(&sv);
             list.scrollPoint(NSPoint::new(0.0, 0.0));
             *this.ivars().scroll.borrow_mut() = Some(sv);
+            if colors.glass {
+                card.addSubview(&crate::ui::glass_surface::edge_view(mtm, card.bounds(), crate::ui::glass::RADIUS_CARD));
+            }
             root.addSubview(&this);
             this
         }

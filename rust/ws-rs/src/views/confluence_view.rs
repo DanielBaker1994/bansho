@@ -849,7 +849,11 @@ mod appkit {
                 let Some(r) = rect_of(C_CHIP + i) else { continue };
                 let hov = hover == Some(C_CHIP + i);
                 if i < 2 {
-                    style::fill_rounded(r, 6.0, if hov { style::input_fill(&c).blended(0.06, c.text) } else { style::input_fill(&c) });
+                    if hov && !c.glass {
+                        style::fill_rounded(r, 6.0, style::input_fill(&c).blended(0.06, c.text));
+                    } else {
+                        style::fill_input(r, &c, 6.0);
+                    }
                     style::stroke_rounded(r, 6.0, 1.0, style::input_stroke(&c));
                     style::chevron(Rect::new(r.max_x() - 20.0, r.y, 14.0, r.height), c.dim);
                     let (text, all) = if i == 0 { (&snap.spaces, snap.spaces_all) } else { (&snap.people, snap.people_all) };

@@ -69,17 +69,71 @@ pub fn button_accent(c: &PopupColors) -> Rgba {
 
 /// `ButtonStyle.inputFill(_:)`.
 pub fn input_fill(c: &PopupColors) -> Rgba {
+    if c.glass {
+        // The search box / input well: black 20 %.
+        return Rgba::BLACK.with_alpha(super::glass::SEARCH_ALPHA);
+    }
     c.mantle().with_alpha(if c.is_light() { 0.55 } else { 0.6 })
 }
 
 /// `ButtonStyle.inputStroke(_:)`.
 pub fn input_stroke(c: &PopupColors) -> Rgba {
+    if c.glass {
+        return Rgba::WHITE.with_alpha(super::glass::SEARCH_BORDER_ALPHA);
+    }
     c.text.with_alpha(0.12)
+}
+
+/// Badge / key-cap fill (glass: white 12 %).
+pub fn badge_fill(c: &PopupColors, selected: bool) -> Rgba {
+    if c.glass {
+        return Rgba::WHITE.with_alpha(super::glass::BADGE_ALPHA);
+    }
+    c.text.with_alpha(if selected { 0.14 } else { 0.07 })
+}
+
+/// A badge's corner radius: `legacy`, or 8 in glass (never more than half the height).
+pub fn badge_radius(c: &PopupColors, legacy: f64, height: f64) -> f64 {
+    if c.glass {
+        super::glass::RADIUS_BADGE.min(height / 2.0)
+    } else {
+        legacy
+    }
+}
+
+/// A row / box corner radius: `legacy`, or 16 in glass (never more than half the height).
+pub fn row_radius(c: &PopupColors, legacy: f64, height: f64) -> f64 {
+    if c.glass {
+        super::glass::row_radius(height)
+    } else {
+        legacy
+    }
+}
+
+/// A radius for a big inner card (the sidebar): `legacy`, or `glass_radius` in glass, never over half the height.
+pub fn row_radius_for(c: &PopupColors, legacy: f64, glass_radius: f64, height: f64) -> f64 {
+    if c.glass {
+        glass_radius.min((height / 2.0).max(0.0))
+    } else {
+        legacy
+    }
+}
+
+/// Section header text (white 62 %, bold, letter-spaced in glass; the dim text otherwise).
+pub fn section_header_color(c: &PopupColors) -> Rgba {
+    if c.glass {
+        Rgba::WHITE.with_alpha(super::glass::SECTION_ALPHA)
+    } else {
+        c.dim
+    }
 }
 
 /// `ButtonStyle.selection(_:)` background: the highlight pushed until it
 /// separates from the card.
 pub fn selection_background(c: &PopupColors) -> Rgba {
+    if c.glass {
+        return Rgba::WHITE.with_alpha(super::glass::HIGHLIGHT_ALPHA);
+    }
     let card = c.background.opaque();
     let mut bg = c.highlight.opaque();
     let mut step = 0;
@@ -101,6 +155,9 @@ pub fn chip_on_fill(c: &PopupColors, hover: bool) -> Rgba {
 
 /// `CapsuleStyle.track` fill.
 pub fn track_fill(c: &PopupColors) -> Rgba {
+    if c.glass {
+        return Rgba::WHITE.with_alpha(super::glass::TRACK_ALPHA);
+    }
     c.text.with_alpha(if c.is_light() { 0.07 } else { 0.06 })
 }
 
@@ -169,7 +226,14 @@ mod appkit {
         c: &PopupColors,
         bar: RowAccent,
     ) {
-        if selected {
+        if selected && c.glass {
+            glass_row(pill, c);
+            if accent {
+                // The accent bar rides inside the glass pill (inset so the 16 pt corners never clip it).
+                let inset = (pill.height * 0.28).max(4.0);
+                fill_rounded(Rect::new(pill.x + 6.0, pill.y + inset, 3.0, pill.height - 2.0 * inset), 1.5, c.accent);
+            }
+        } else if selected {
             fill_rounded(pill, radius, c.highlight);
             if accent {
                 match bar {
@@ -196,6 +260,84 @@ mod appkit {
         } else if hovered {
             fill_rounded(pill, radius, button_fill(ButtonState::Hover, c));
         }
+    }
+
+    /// A gradient fill: `stops` as `(location, color)` at `angle` (degrees; 90 = start at the top of a flipped view).
+    pub fn draw_gradient(rect: Rect, stops: &[(f64, Rgba)], angle: f64) {
+        use objc2_app_kit::{NSColorSpace, NSGradient};
+        let nsrect = ns(rect);
+        if stops.len() == 2 && stops[0].0 == 0.0 && stops[1].0 == 1.0 {
+            let a = stops[0].1.to_nscolor();
+            let b = stops[1].1.to_nscolor();
+            if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &a, &b) {
+                g.drawInRect_angle(nsrect, angle);
+            }
+            return;
+        }
+        let colors: Vec<Retained<NSColor>> = stops.iter().map(|(_, c)| c.to_nscolor()).collect();
+        let arr = NSArray::from_retained_slice(&colors);
+        let locs: Vec<f64> = stops.iter().map(|(l, _)| *l).collect();
+        let space = NSColorSpace::sRGBColorSpace();
+        // SAFETY: `locs` outlives the call and `space` is a valid color space.
+        unsafe {
+            if let Some(g) = NSGradient::initWithColors_atLocations_colorSpace(
+                NSGradient::alloc(),
+                &arr,
+                locs.as_ptr(),
+                &space,
+            ) {
+                g.drawInRect_angle(nsrect, angle);
+            }
+        }
+    }
+
+    /// A 1 px ring (white `ring`) plus a top-edge highlight fading to nothing over `span` of the height:
+    /// the glass "catch light" on a selected row and a pill.
+    pub fn glass_rim(r: Rect, radius: f64, ring: f64, top: f64, span: f64) {
+        stroke_rounded(r.inset_by(0.5, 0.5), radius, 1.0, Rgba::WHITE.with_alpha(ring));
+        NSGraphicsContext::saveGraphicsState_class();
+        let outer = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(r.inset_by(1.0, 1.0)), radius - 1.0, radius - 1.0);
+        let inner = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(r.inset_by(2.0, 2.0)), radius - 2.0, radius - 2.0);
+        outer.appendBezierPath(&inner);
+        outer.setWindingRule(objc2_app_kit::NSWindingRule::EvenOdd);
+        outer.addClip();
+        draw_gradient(
+            Rect::new(r.x, r.y, r.width, (r.height * span).max(2.0)),
+            &[(0.0, Rgba::WHITE.with_alpha(top)), (1.0, Rgba::WHITE.with_alpha(0.0))],
+            90.0,
+        );
+        NSGraphicsContext::restoreGraphicsState_class();
+    }
+
+    /// The glass selected-row: white 16 % fill, inner ring white 14 %, top highlight white 30 % over 35 %.
+    pub fn glass_row(pill: Rect, c: &PopupColors) {
+        use crate::ui::glass as g;
+        let radius = g::row_radius(pill.height);
+        fill_rounded(pill, radius, Rgba::WHITE.with_alpha(g::HIGHLIGHT_ALPHA));
+        glass_rim(pill, radius, g::ROW_RING_ALPHA, g::ROW_TOP_ALPHA, 0.35);
+        let _ = c;
+    }
+
+    /// A rounded box (search box, input well, key cap): fill + hairline stroke, radius per style.
+    pub fn draw_input_box(r: Rect, c: &PopupColors, legacy_radius: f64) {
+        let radius = row_radius(c, legacy_radius, r.height);
+        fill_rounded(r, radius, input_fill(c));
+        stroke_rounded(r, radius, 1.0, input_stroke(c));
+    }
+
+    /// A search / input well: the card look's plain fill, or in glass the black 20 % well with its hairline and the
+    /// 16 pt (at most half-height) radius.
+    pub fn fill_input(r: Rect, c: &PopupColors, legacy_radius: f64) {
+        let radius = row_radius(c, legacy_radius, r.height);
+        fill_rounded(r, radius, input_fill(c));
+        if c.glass {
+            stroke_rounded(r, radius, 1.0, input_stroke(c));
+        }
+    }
+
+    /// A key cap / count badge background.
+    pub fn draw_badge_box(r: Rect, c: &PopupColors, legacy_radius: f64, selected: bool) {
+        fill_rounded(r, badge_radius(c, legacy_radius, r.height), badge_fill(c, selected));
     }
 
     pub fn ns(r: Rect) -> NSRect {
@@ -412,12 +554,34 @@ mod appkit {
     /// `CapsuleStyle.track`.
     pub fn capsule_track(r: Rect, c: &PopupColors) {
         fill_rounded(r, r.height / 2.0, track_fill(c));
+        if c.glass {
+            stroke_rounded(r, r.height / 2.0, 1.0, Rgba::WHITE.with_alpha(crate::ui::glass::TRACK_BORDER_ALPHA));
+        }
     }
 
     /// `CapsuleStyle.chip`.
     pub fn capsule_chip(r: Rect, c: &PopupColors, on: bool, hover: bool) {
         let radius = r.height / 2.0;
-        if on {
+        if on && c.glass {
+            use crate::ui::glass as g;
+            NSGraphicsContext::saveGraphicsState_class();
+            let sh = NSShadow::new();
+            sh.setShadowColor(Some(&Rgba::new(0.0, 0.0, 0.0, 0.25).to_nscolor()));
+            sh.setShadowOffset(NSSize::new(0.0, -2.0));
+            sh.setShadowBlurRadius(4.0);
+            sh.set();
+            fill_rounded(r, radius, Rgba::WHITE.with_alpha(g::PILL_BOTTOM_ALPHA));
+            NSGraphicsContext::restoreGraphicsState_class();
+            NSGraphicsContext::saveGraphicsState_class();
+            NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(r), radius, radius).addClip();
+            draw_gradient(
+                r,
+                &[(0.0, Rgba::WHITE.with_alpha(g::PILL_TOP_ALPHA)), (1.0, Rgba::WHITE.with_alpha(g::PILL_BOTTOM_ALPHA))],
+                90.0,
+            );
+            NSGraphicsContext::restoreGraphicsState_class();
+            glass_rim(r, radius, 0.06, 0.55, 0.5);
+        } else if on {
             NSGraphicsContext::saveGraphicsState_class();
             let sh = NSShadow::new();
             sh.setShadowColor(Some(
