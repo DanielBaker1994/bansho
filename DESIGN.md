@@ -119,6 +119,14 @@ components:
 
 ## Overview
 
+**Liquid Glass (default, `[theme] style = "glass"`).** Every window is a blurred glass
+panel: a photo from `backgrounds/` (blurred, aspect-filled, darkened by a per-band scrim so
+text keeps 4.5:1) under a deep-violet tint, a faint aurora, a 1px white 20 % border and a
+specular top edge. Radii: 26 panel, 20 card, 16 row, 8 badge. Colours come from one fixed
+token table (`ui/glass.rs`), not the preset; inner strips (header, sidebar, table header,
+inputs) are translucent black/white over the glass. `style = "card"` keeps the opaque
+terminal-card look described below; `photo = "off"` uses tint + aurora only.
+
 **Creative North Star: "The Terminal Card"**
 
 bansho is a floating card that wears your terminal theme.

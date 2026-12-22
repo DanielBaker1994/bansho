@@ -84,6 +84,9 @@ Repo: `https://github.com/DanielBaker1994/bansho.git`
 | `~/Library/Caches/bansho/`, `~/Library/Caches/bansho/jira/` | caches, safe to delete (`config-*.json`: newest 48 kept) |
 | `~/Library/LaunchAgents/com.jira.poll.plist` | the Jira poller, when Jira is enabled |
 | `/tmp/ws-notes.sock` | the socket while running |
+| `Contents/Resources/backgrounds/` (repo: `backgrounds/`) | the 8 Liquid Glass photos; credits and licences in [`backgrounds/CREDITS.md`](backgrounds/CREDITS.md) (photographers via Unsplash/Pexels as listed there) |
+
+`[theme] style = "glass"` (default) or `"card"`; `[theme] photo = "rotate"` (default), `"off"`, a bundled file name or a path.
 
 ## Development
 

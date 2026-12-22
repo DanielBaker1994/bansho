@@ -342,6 +342,18 @@ confluence; persisted per view as `sidebarRail.<view>`).
 presets incl. Nightfox = default); applying a preset persists hex values into
 `commands.toml`. Draw with the derived tokens, never system colors.
 
+**Liquid Glass (default).** `[theme] style = "glass"|"card"` (missing/bad = glass) and
+`photo = "rotate"|"off"|<bundled name>|<path>`. In glass `section_colors` / `window_colors`
+return `PopupColors::glass_tokens()` (the `ui/glass.rs` token table wins over `[theme]` and
+per-section colours); `card` renders as before. `PopupColors` fields stay opaque composites;
+translucent fills (`mantle/crust/surface0/1`, `style::input_fill`, `badge_fill`, `glass_row`, ...)
+branch on `colors.glass`. EVERY window surface is built by `ui/glass_surface.rs::build`
+(blur + photo/tint + aurora + 1px border + specular edge) — never hand-roll an
+NSVisualEffectView. Photos (`backgrounds/`, `RESOURCE_DIRS`) are decoded/blurred/measured off
+the main thread; scrim maths and the contrast pairs are pure and tested in `ui/glass.rs`.
+A new photo is picked each time the host window goes hidden→shown. Theme menu: "Liquid Glass"
+writes `style = "glass"`; applying a colour preset writes `style = "card"`.
+
 ### Python boundary
 
 `PythonHelper::shared()` (`app/python_helper.rs`) spawns `python3 -B -m helper`
