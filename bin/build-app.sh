@@ -42,7 +42,7 @@ command -v cargo >/dev/null || { echo "build-app: cargo not found — run: brew 
 # Stable signing identity keeps TCC grants (Full Disk Access,
 # Accessibility, mic) sticky across rebuilds: DEVELOPER_ID > a Developer ID
 # Application cert > the first valid codesigning cert > ad-hoc (grants reset
-# on every build). Same rule as murmur's Makefile — both apps share the cert.
+# on every build). Same rule as dbVoiceAnywhere's Makefile — both apps share the cert.
 sign_id() {
     [ -n "${DEVELOPER_ID:-}" ] && { echo "$DEVELOPER_ID"; return; }
     local ids id

@@ -9,7 +9,7 @@ so `releases/latest/download/<zip>` is always the newest build. Other Macs never
 build: `~/.dotfiles/setup.sh apps` installs from that release. `make
 install` here builds the same zip and hands it to `setup.sh apps` — ONE install path for every
 Mac; never add another install script. No versioned (`vX.Y.Z`) releases. Same rule in bansho,
-twigly and murmur-youtube.
+twigly and dbVoiceAnywhere.
 
 Current, authoritative agent context for this repo. Docs drift; **the code is
 truth**. Grep a symbol, then read ~60 lines around it. `rust/ws-rs/src/app/host.rs`
@@ -77,7 +77,7 @@ make doctor                 # full-stack health check (jira/jira-doctor.sh)
 FRESH `.build/dist/bansho.app` every time (resources per `install.conf` `RESOURCE_*`, a
 rewritten `commands.default.toml`), strips
 `__pycache__`/`.DS_Store`/`*.cstemp`/xattrs, signs helpers + app with the stable identity
-(Developer ID › first valid keychain cert › ad-hoc — the same rule as murmur, which shares
+(Developer ID › first valid keychain cert › ad-hoc — the same rule as dbVoiceAnywhere, which shares
 the `kitchen-sink codesign` cert; deleting that cert would reset both apps' grants) and
 verifies. It never touches `/Applications` or processes. `--stale` exits 0 when sources
 are newer than the bundle (doctor). `make install` zips that bundle (the same zip `make
